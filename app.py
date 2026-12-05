@@ -9,6 +9,7 @@ Deploy:       see README.md (Vercel detects this file automatically)
 """
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -20,8 +21,9 @@ from flask import (Flask, Response, abort, g, jsonify, redirect, render_template
                    request, send_from_directory, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+import auth as AUTH
 import logic as L
-from storage import UID_RE, make_store
+from storage import UID_RE, AuthError, SupabaseStore, make_store
 
 MAX_EXPENSES, MAX_INCOME, MAX_RULES = 5000, 2000, 50
 UNDO_SECONDS = 6
@@ -32,6 +34,26 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 1_000_000  # 1 MB upload limit
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 store = make_store()
+# With Supabase configured, everyone must create an account and sign in, and each
+# account gets its own private data. Without it the app works anonymously, as before.
+AUTH_ON = isinstance(store, SupabaseStore)
+SESSION_COOKIES = ("sb_at", "sb_rt")
+PUBLIC_PAGES = {"login", "signup", "forgot", "confirm", "confirm_post"}
+OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "assetlinks"}  # "Add to home screen" files need no sign-in
+
+# The stylesheet is a separate, permanently cacheable file (its name changes whenever the
+# CSS changes), so after the first page every other page only has to send HTML.
+with open(os.path.join(HERE, "templates", "style.css"), encoding="utf-8") as _f:
+    CSS_TEXT = _f.read()
+CSS_URL = "/s/" + hashlib.sha1(CSS_TEXT.encode("utf-8")).hexdigest()[:10] + ".css"
+
+# Optional Android app (see README): a link to the APK, and the Digital Asset Links
+# details that let an APK built from this website open it full screen without a browser bar.
+APK_URL = os.environ.get("ANDROID_APK_URL", "").strip()
+if not APK_URL.startswith(("https://", "http://")):
+    APK_URL = ""
+ANDROID_PACKAGE = os.environ.get("ANDROID_PACKAGE", "").strip()
+ANDROID_SHA256 = [x.strip() for x in os.environ.get("ANDROID_SHA256", "").split(",") if x.strip()]
 
 # Servers run in UTC; use your own time zone so "today" is right for you.
 # Default is India (UTC+05:30). Change with APP_UTC_OFFSET_MINUTES.
@@ -51,6 +73,9 @@ MESSAGES = {
     "on": "Turned on",
     "off": "Turned off",
     "bad_file": "That file could not be read. Upload a backup .json file.",
+    "welcome": "Welcome! Your account is ready",
+    "signed_out": "Signed out",
+    "pwchanged": "Password updated",
 }
 ERRORS = {
     "bad_date": "Enter a valid date.",
@@ -82,25 +107,71 @@ app.jinja_env.filters["inr0"] = L.inr0
 app.jinja_env.globals.update(hue=L.hue, month_label=L.month_label)
 
 
+def adopt_session(tokens):
+    """Remember a fresh sign-in for this request and ask the browser to keep it."""
+    access, refresh = tokens
+    user = AUTH.user_from(access, min_seconds_left=0)
+    if not user:
+        raise AuthError("bad session")
+    g.token, g.user, g.uid = access, user, user["id"]
+    g.set_tokens = tokens
+
+
 @app.before_request
 def identify_visitor():
+    g.data = None
+    g.token = g.user = g.set_tokens = None
+    g.clear_tokens = False
+    g.new_uid = False
+    if AUTH_ON:
+        g.uid = ""
+        if request.endpoint in OPEN_FILES:
+            return None
+        access = request.cookies.get("sb_at", "")
+        refresh = request.cookies.get("sb_rt", "")
+        user = AUTH.user_from(access)
+        if user:
+            g.token, g.user, g.uid = access, user, user["id"]
+        elif refresh:
+            try:  # the short-lived token ran out: quietly sign in again with the refresh token
+                tokens = AUTH.tokens_from(AUTH.refresh(refresh))
+                if tokens:
+                    adopt_session(tokens)
+                else:
+                    g.clear_tokens = True
+            except (AUTH.AuthFailure, AuthError):
+                g.clear_tokens = True
+        if g.user is None and request.endpoint not in PUBLIC_PAGES:
+            return redirect(url_for("login"))
+        return None
     uid = request.cookies.get(COOKIE, "")
     g.new_uid = not UID_RE.match(uid)
     g.uid = secrets.token_urlsafe(18) if g.new_uid else uid
-    g.data = None
+    return None
 
 
 @app.after_request
 def finish(resp):
+    secure = request.is_secure
+    if g.get("set_tokens"):
+        for name, value in zip(SESSION_COOKIES, g.set_tokens):
+            resp.set_cookie(name, value, max_age=60 * 60 * 24 * 30, httponly=True,
+                            samesite="Lax", secure=secure)
+    elif g.get("clear_tokens"):
+        for name in SESSION_COOKIES:
+            resp.delete_cookie(name)
     if g.get("new_uid"):
         resp.set_cookie(COOKIE, g.uid, max_age=60 * 60 * 24 * 730, httponly=True,
-                        samesite="Lax", secure=request.is_secure)
+                        samesite="Lax", secure=secure)
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = (
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "
+        "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; "
         "manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-    resp.headers.setdefault("Cache-Control", "no-store")
+    # "private, no-cache" keeps data out of shared caches but still lets the browser's
+    # back/forward cache work, so going back on iPhone is instant ("no-store" breaks that).
+    resp.headers.setdefault("Cache-Control", "private, no-cache")
+    resp.headers.add("Vary", "Cookie")
     return resp
 
 
@@ -110,7 +181,7 @@ def as_list(x):
 
 
 def load():
-    raw = store.load(g.uid)
+    raw = store.load(g.uid, token=g.token)
     cats = list(L.DEFAULT_CATEGORIES)
     for c in as_list(raw.get("categories")):
         if isinstance(c, str) and c.strip() and c not in cats:
@@ -141,7 +212,7 @@ def D():
 
 
 def save():
-    store.save(g.uid, g.data)
+    store.save(g.uid, g.data, token=g.token)
 
 
 def try_save():
@@ -162,18 +233,23 @@ def next_id(items):
 
 @app.context_processor
 def common():
-    d = D()
-    undo = None
+    base = {"settings": {"income": False, "recurring": False}, "undo": None,
+            "persistent": store.persistent, "msg": MESSAGES.get(request.args.get("msg", "")),
+            "today_iso": today().isoformat(), "cur_month": cur_month(),
+            "auth_on": AUTH_ON, "css_url": CSS_URL, "apk_url": APK_URL, "user_email": (g.get("user") or {}).get("email", "")}
+    if AUTH_ON and not g.get("user"):
+        return base  # sign-in pages and error pages need no data
+    try:
+        d = D()
+    except (OSError, AuthError):
+        return base
     t = d["trash"]
     if t:
         elapsed = time.time() - t["at"]
         if 0 <= elapsed < UNDO_SECONDS:
-            undo = {"expense": t["expense"], "elapsed": round(elapsed, 2), "seconds": UNDO_SECONDS}
-    return {
-        "settings": d["settings"], "undo": undo, "persistent": store.persistent,
-        "msg": MESSAGES.get(request.args.get("msg", "")), "today_iso": today().isoformat(),
-        "cur_month": cur_month(),
-    }
+            base["undo"] = {"expense": t["expense"], "elapsed": round(elapsed, 2), "seconds": UNDO_SECONDS}
+    base["settings"] = d["settings"]
+    return base
 
 
 def page(template, tab, status=200, **ctx):
@@ -491,6 +567,166 @@ def delete_rule(rid):
     return redirect(url_for("recurring", msg="rule_deleted"))
 
 
+# ------------------------------------------------- accounts (Supabase)
+def auth_page(mode, status=200, **ctx):
+    ctx.setdefault("email", "")
+    return render_template("auth.html", bare=True, tab="", mode=mode, **ctx), status
+
+
+def credentials():
+    return request.form.get("email", "").strip().lower()[:254], request.form.get("password", "")[:200]
+
+
+def check_new_password(pw, pw2):
+    if len(pw) < AUTH.MIN_PASSWORD:
+        return f"Use at least {AUTH.MIN_PASSWORD} characters for your password."
+    if pw != pw2:
+        return "The two passwords don't match."
+    return None
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not AUTH_ON or g.user:
+        return redirect(url_for("home"))
+    if request.method == "GET":
+        return auth_page("login")
+    email, pw = credentials()
+    if not AUTH.EMAIL_RE.match(email) or not pw:
+        return auth_page("login", 400, email=email, error="Enter your email and password.")
+    try:
+        tokens = AUTH.tokens_from(AUTH.sign_in(email, pw))
+        if not tokens:
+            raise AUTH.AuthFailure("Something went wrong. Please try again.")
+    except AUTH.AuthFailure as err:
+        return auth_page("login", 400, email=email, error=err.message)
+    adopt_session(tokens)
+    return redirect(url_for("home"))
+
+
+@app.route("/signup", methods=["GET", "POST"])
+def signup():
+    if not AUTH_ON or g.user:
+        return redirect(url_for("home"))
+    if request.method == "GET":
+        return auth_page("signup")
+    email, pw = credentials()
+    error = None
+    if not AUTH.EMAIL_RE.match(email):
+        error = "Enter a valid email address."
+    else:
+        error = check_new_password(pw, request.form.get("password2", "")[:200])
+    if error:
+        return auth_page("signup", 400, email=email, error=error)
+    try:
+        resp = AUTH.sign_up(email, pw)
+    except AUTH.AuthFailure as err:
+        return auth_page("signup", 400, email=email, error=err.message)
+    tokens = AUTH.tokens_from(resp)
+    if tokens:  # email confirmation is switched off in Supabase: signed in straight away
+        adopt_session(tokens)
+        return redirect(url_for("home", msg="welcome"))
+    # Same message whether or not the address already has an account (no account probing).
+    return auth_page("check", email=email, kind="signup")
+
+
+@app.route("/forgot", methods=["GET", "POST"])
+def forgot():
+    if not AUTH_ON:
+        return redirect(url_for("home"))
+    if request.method == "GET":
+        return auth_page("forgot")
+    email = request.form.get("email", "").strip().lower()[:254]
+    if not AUTH.EMAIL_RE.match(email):
+        return auth_page("forgot", 400, email=email, error="Enter a valid email address.")
+    try:
+        AUTH.recover(email)
+    except AUTH.AuthFailure as err:
+        if err.code == "rate":
+            return auth_page("forgot", 429, email=email, error=err.message)
+    return auth_page("check", email=email, kind="reset")
+
+
+def confirm_args(source):
+    kind, token_hash = source.get("type", ""), source.get("token_hash", "")
+    if kind in ("email", "signup", "recovery") and AUTH.TOKEN_HASH_RE.match(token_hash):
+        return kind, token_hash
+    return None, None
+
+
+@app.get("/auth/confirm")
+def confirm():
+    """The link in the email lands here. It shows a button instead of acting on a plain
+    GET, because some mail scanners open links automatically and would use them up."""
+    if not AUTH_ON:
+        return redirect(url_for("home"))
+    kind, token_hash = confirm_args(request.args)
+    if not kind:
+        return auth_page("login", 400, error="That link is invalid or has expired.")
+    return auth_page("confirm", kind=kind, token_hash=token_hash)
+
+
+@app.post("/auth/confirm")
+def confirm_post():
+    if not AUTH_ON:
+        return redirect(url_for("home"))
+    kind, token_hash = confirm_args(request.form)
+    if not kind:
+        return auth_page("login", 400, error="That link is invalid or has expired.")
+    try:
+        tokens = AUTH.tokens_from(AUTH.verify(kind, token_hash))
+        if not tokens:
+            raise AUTH.AuthFailure("That link is invalid or has expired.")
+    except AUTH.AuthFailure as err:
+        return auth_page("login", 400, error=err.message)
+    adopt_session(tokens)
+    return redirect(url_for("reset") if kind == "recovery" else url_for("home", msg="welcome"))
+
+
+@app.route("/reset", methods=["GET", "POST"])
+def reset():
+    """Set a new password (after a reset email, or from More when signed in)."""
+    if not AUTH_ON:
+        return redirect(url_for("home"))
+    if request.method == "GET":
+        return auth_page("reset")
+    pw = request.form.get("password", "")[:200]
+    error = check_new_password(pw, request.form.get("password2", "")[:200])
+    if not error:
+        try:
+            AUTH.update_password(g.token, pw)
+        except AUTH.AuthFailure as err:
+            error = err.message
+    if error:
+        return auth_page("reset", 400, error=error)
+    return redirect(url_for("more", msg="pwchanged"))
+
+
+@app.post("/logout")
+def logout():
+    if not AUTH_ON:
+        return redirect(url_for("home"))
+    if g.token:
+        try:
+            AUTH.sign_out(g.token)
+        except (AUTH.AuthFailure, OSError):
+            pass  # the cookies are removed below either way
+    g.set_tokens, g.clear_tokens = None, True
+    return redirect(url_for("login", msg="signed_out"))
+
+
+@app.errorhandler(AuthError)
+def session_expired(_err):
+    g.set_tokens, g.clear_tokens = None, True
+    return redirect(url_for("login"))
+
+
+@app.errorhandler(OSError)
+def database_unreachable(err):
+    app.logger.error("storage error: %s", err)
+    return auth_page("down", 503)
+
+
 # ---------------------------------------------------- export / import
 @app.get("/export.csv")
 def export_csv():
@@ -585,8 +821,14 @@ def manifest():
     resp = jsonify({
         "name": "Expense Tracker", "short_name": "Expenses",
         "description": "Track daily spending and stay within your monthly budget.",
+        "id": "/", "lang": "en-IN", "categories": ["finance", "productivity"],
         "start_url": "/", "scope": "/", "display": "standalone",
-        "orientation": "portrait", "background_color": "#4f46e5", "theme_color": "#4f46e5",
+        "orientation": "portrait",
+        "shortcuts": [
+            {"name": "Add expense", "short_name": "Add", "url": "/add",
+             "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
+            {"name": "Budget", "url": "/budget",
+             "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}]}], "background_color": "#4f46e5", "theme_color": "#4f46e5",
         "icons": [
             {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
             {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
@@ -603,6 +845,26 @@ def icon(name):
         abort(404)
     return send_from_directory(os.path.join(HERE, "assets"), f"icon-{name}.png",
                                mimetype="image/png", max_age=86400)
+
+
+@app.get("/s/<version>.css")
+def css(version):
+    resp = Response(CSS_TEXT, mimetype="text/css")
+    resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return resp
+
+
+@app.get("/.well-known/assetlinks.json")
+def assetlinks():
+    """Lets an Android app built from this site (a Trusted Web Activity) open it full screen."""
+    links = []
+    if ANDROID_PACKAGE and ANDROID_SHA256:
+        links = [{"relation": ["delegate_permission/common.handle_all_urls"],
+                  "target": {"namespace": "android_app", "package_name": ANDROID_PACKAGE,
+                             "sha256_cert_fingerprints": ANDROID_SHA256}}]
+    resp = jsonify(links)
+    resp.headers["Cache-Control"] = "public, max-age=3600"
+    return resp
 
 
 @app.get("/apple-touch-icon.png")

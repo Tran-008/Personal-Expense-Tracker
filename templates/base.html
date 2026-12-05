@@ -10,13 +10,16 @@
 <link rel="apple-touch-icon" href="{{ url_for('apple_icon') }}">
 <link rel="icon" type="image/png" href="{{ url_for('icon', name='192') }}">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Expenses">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<style>{% include "style.css" %}</style>
+<link rel="stylesheet" href="{{ css_url }}">
 </head>
 <body>
 
+{% if not bare %}
 <nav class="tabbar" aria-label="Main">
   <a class="tab {{ 'active' if tab == 'home' }}" href="{{ url_for('home') }}" {{ 'aria-current=page' if tab == 'home' }}>{{ icon('home') }}<span>Home</span></a>
   <a class="tab {{ 'active' if tab == 'expenses' }}" href="{{ url_for('expenses') }}" {{ 'aria-current=page' if tab == 'expenses' }}>{{ icon('list') }}<span>Expenses</span></a>
@@ -25,12 +28,15 @@
   <a class="tab {{ 'active' if tab == 'insights' }}" href="{{ url_for('insights') }}" {{ 'aria-current=page' if tab == 'insights' }}>{{ icon('chart') }}<span>Insights</span></a>
   <a class="tab only-wide {{ 'active' if tab == 'more' }}" href="{{ url_for('more') }}">{{ icon('sliders') }}<span>More</span></a>
 </nav>
+{% endif %}
 
-<div class="main">
+<div class="main {{ 'bare' if bare }}">
+  {% if not bare %}
   <header class="topbar">
     <h1>{% block heading %}Expense Tracker{% endblock %}</h1>
     <a class="iconbtn gear {{ 'on' if tab == 'more' }}" href="{{ url_for('more') }}" aria-label="More and settings">{{ icon('sliders') }}</a>
   </header>
+  {% endif %}
   {% if not persistent %}
   <div class="banner">⚠️ Demo storage: data may be wiped. Connect a database (see README) or use Backup under More.</div>
   {% endif %}

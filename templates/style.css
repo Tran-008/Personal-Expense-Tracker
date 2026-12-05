@@ -18,7 +18,12 @@
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { color-scheme: light dark; }
+html { color-scheme: light dark; -webkit-text-size-adjust: 100%; }
+/* Smooth page-to-page transitions where supported (Chrome, Safari 18.2+); the tab bar stays put. */
+@view-transition { navigation: auto; }
+.tabbar { view-transition-name: tabbar; }
+a, button, label, summary, input, select { touch-action: manipulation; }
+body { overscroll-behavior-y: none; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 a { color: inherit; }
@@ -120,7 +125,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- forms ---- */
 label.field, .field-label { display: block; font-size: .82rem; font-weight: 650; color: var(--muted); margin: 14px 0 6px; }
-input[type=text], input[type=number], input[type=date], input[type=search], input[type=month], select {
+input[type=text], input[type=number], input[type=date], input[type=search], input[type=month],
+input[type=email], input[type=password], select {
   width: 100%; padding: 13px 14px; font: inherit; color: var(--text); background: var(--bg);
   border: 1px solid var(--line); border-radius: 12px; }
 input:focus, select:focus, button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -202,3 +208,21 @@ details.tip ol { margin: 0 0 12px; padding-left: 20px; color: var(--muted); font
   .savebar { bottom: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .toast { animation-duration: 6s; } }
+
+/* ---- sign-in pages ---- */
+.main.bare { margin-left: 0; padding-top: calc(24px + env(safe-area-inset-top)); padding-bottom: 40px; }
+.authwrap { max-width: 420px; margin: 3vh auto 0; display: grid; gap: 16px; }
+.brand { display: grid; justify-items: center; gap: 10px; padding: 8px 0; }
+.brand img { border-radius: 16px; box-shadow: var(--shadow); }
+.brand h1 { font-size: 1.4rem; letter-spacing: -.02em; }
+.authwrap h2 { font-size: 1.25rem; margin-bottom: 4px; }
+.authlinks, .authswitch { text-align: center; font-size: .92rem; color: var(--muted); }
+.authlinks { margin-top: 14px; }
+.authwrap a { color: var(--accent); font-weight: 700; }
+.authwrap a.btn { color: var(--text); }
+.authwrap a.btn.primary { color: var(--accent-text); }
+.card.center { text-align: center; }
+.bigicon { font-size: 2.4rem; margin-bottom: 6px; }
+.account { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; }
+.account b { word-break: break-all; }
+.account form { margin: 0; }

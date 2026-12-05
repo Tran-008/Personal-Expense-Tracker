@@ -1,6 +1,16 @@
 {% extends "base.html" %}
 {% block heading %}More{% endblock %}
 {% block content %}
+{% if auth_on %}
+<section class="card flush">
+  <div class="account">
+    <div><span class="hint">Signed in as</span><br><b>{{ user_email }}</b></div>
+    <form method="post" action="{{ url_for('logout') }}"><button class="btn small" type="submit">Sign out</button></form>
+  </div>
+  <a class="linkrow" href="{{ url_for('reset') }}"><span>Change password</span><span class="muted">›</span></a>
+</section>
+{% endif %}
+
 <section class="card flush">
   <div class="sec-head" style="padding-top: 14px"><h2>Optional features</h2></div>
   <div class="setting">
@@ -26,8 +36,17 @@
     <input id="file" type="file" name="file" accept=".json,application/json" required style="width: 100%; margin-bottom: 10px">
     <button class="btn small" type="submit">Import</button>
   </form>
-  <p class="hint" style="padding-bottom: 14px">Your data lives in this browser's private ID. Back up now and then, especially before clearing browser data.</p>
+  <p class="hint" style="padding-bottom: 14px">{% if auth_on %}Your data is saved to your account, so it follows you to any device. A backup is still a good idea now and then.{% else %}Your data lives in this browser's private ID. Back up now and then, especially before clearing browser data.{% endif %}</p>
 </section>
+
+{% if apk_url %}
+<section class="card">
+  <div class="sec-head"><h2>🤖 Android app</h2></div>
+  <p class="hint" style="margin-bottom: 12px">A lightweight app that opens instantly and runs full screen.</p>
+  <a class="btn primary" href="{{ apk_url }}" rel="noopener">Download Android app (APK)</a>
+  <p class="hint" style="margin-top: 10px">After downloading, open the file. If Android asks, allow your browser to install apps.</p>
+</section>
+{% endif %}
 
 <section class="card flush">
   <details class="tip">

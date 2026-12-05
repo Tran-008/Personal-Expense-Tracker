@@ -38,7 +38,54 @@ JavaScript** and no build step.
 - Light and dark mode, Indian rupee formatting (₹12,34,567.50)
 - **Add to home screen** support (web app manifest and icons)
 - Export to CSV, full JSON backup, and import
-- Private by default: each visitor sees only their own data
+- **Accounts (optional, with Supabase):** create an account, sign in, sign out, reset your password. Every user's data is separate and follows them to any device
+- **Android app option:** a Download APK button, plus everything needed to build the APK from this site
+- Fast on phones, including iPhone Safari (see *Speed*)
+
+## Accounts with Supabase (optional)
+
+Without any settings the app is anonymous: each browser gets a private ID. If you connect
+**Supabase**, everybody must **create an account and sign in**, and each user gets their own
+private data that follows them across devices.
+
+**How it works.** Sign-in is handled by Supabase Auth (email and password), called from the
+server. The session lives in two `HttpOnly` cookies, so passwords and tokens never touch
+JavaScript. Each user's data is one row in a `expense_data` table. The app uses the user's
+own token for every database call, and **Row Level Security** in the database allows a user
+to read and write only the row that belongs to them. The app never holds a powerful
+"service" key, only the public anon key. Short-lived tokens are renewed quietly in the
+background.
+
+### Set it up (about 10 minutes)
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. **SQL Editor → New query**: paste the contents of [`supabase/setup.sql`](supabase/setup.sql) and run it.
+3. **Project Settings → API** (or **API Keys**): copy the **Project URL** and the **anon / publishable** key.
+4. In Vercel, **Settings → Environment Variables**, add:
+
+   | Name | Value |
+   |------|-------|
+   | `SUPABASE_URL` | your Project URL, like `https://abcd1234.supabase.co` |
+   | `SUPABASE_ANON_KEY` | the anon (publishable) key. **Never** use the `service_role` key |
+
+5. Redeploy.
+6. In Supabase go to **Authentication → URL Configuration** and set **Site URL** to your
+   Vercel address (for example `https://your-app.vercel.app`).
+7. **Authentication → Emails → Templates**, edit these two so the links come back to the app
+   (the app reads the link on the server, so no JavaScript is needed):
+   - **Confirm signup:** `<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email">Confirm your email</a>`
+   - **Reset password:** `<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery">Reset your password</a>`
+
+   *Simpler option:* under **Authentication → Sign In / Providers → Email**, turn off
+   **Confirm email**. People are then signed in right after creating an account, and only
+   the reset-password template is needed.
+
+When Supabase is connected it takes over from Upstash and the local files. Existing anonymous
+data is not moved automatically: use **Backup JSON** before, and **Import** after signing in.
+
+**Good to know.** Supabase's built-in email sender is limited to a few emails per hour, so for
+real users set up your own SMTP provider under *Authentication → SMTP*. Two devices editing
+at the same moment: the last save wins. Deleting an account is done in the Supabase dashboard.
 
 ## Quick start (run locally)
 
@@ -95,9 +142,9 @@ Browser ──► Flask routes (app.py) ──► logic.py (calculations) ──
 - **Validation.** Everything is checked on the server: real dates, amounts above 0 and
   below 1 billion, text length limits. If something is wrong the form is shown again with
   an error and what you typed is kept.
-- **Visitors.** The first visit sets a random ID in a cookie (`uid`). Your data is stored
-  under that ID, so people never see each other's expenses. There are no accounts or
-  passwords. Clearing cookies loses access, so back up now and then.
+- **Visitors.** Without Supabase, the first visit sets a random ID in a cookie (`uid`) and your
+  data is stored under that ID. Clearing cookies loses access, so back up now and then. With
+  Supabase, accounts replace this (see *Accounts*).
 - **Time zone.** Servers run in UTC, so "today" uses a fixed offset (India, +05:30, by
   default). Change it with `APP_UTC_OFFSET_MINUTES`.
 
@@ -148,7 +195,9 @@ rows and rows that already exist, so importing the same file twice adds nothing.
 | GET / POST | `/income`, `/recurring` | Optional screens (redirect to More while off) |
 | GET | `/export.csv`, `/export.json` | Download expenses as CSV, or a full backup |
 | POST | `/import` | Upload a JSON backup (up to 1 MB) |
-| GET | `/manifest.webmanifest`, `/icon-*.png` | Files for "Add to home screen" |
+| GET / POST | `/login`, `/signup`, `/forgot`, `/auth/confirm`, `/reset` | Accounts (only when Supabase is connected) |
+| POST | `/logout` | Sign out |
+| GET | `/manifest.webmanifest`, `/icon-*.png`, `/.well-known/assetlinks.json` | Files for "Add to home screen" and the Android app |
 
 ## Project structure
 
@@ -156,7 +205,10 @@ rows and rows that already exist, so importing the same file twice adds nothing.
 .
 ├── app.py              # Flask app: routes and request handling
 ├── logic.py            # Calculations, validation, budgets, recurring rules (no Flask)
-├── storage.py          # File and Upstash Redis storage backends
+├── storage.py          # File, Upstash Redis and Supabase storage backends
+├── auth.py             # Supabase sign-in, sign-up, password reset (REST)
+├── http_pool.py        # HTTP client that reuses connections (speed)
+├── supabase/setup.sql  # Database table and security rules for Supabase
 ├── templates/          # Jinja2 pages (home, expenses, add, budget, insights, more, ...)
 │   ├── base.html       # Page frame: tab bar, toast
 │   ├── _ui.html        # Icons, month switcher, expense rows
@@ -193,6 +245,50 @@ Vercel's disk is temporary, so connect a database or your expenses can disappear
 Vercel sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` and the app picks them up. The
 yellow warning disappears once it works.
 
+## Android app (APK)
+
+The app already installs from the browser (see below). For a real Android app that opens
+full screen with no browser bar, you can wrap this website as a **Trusted Web Activity**. It
+loads your live site, so the app is tiny and always up to date. **An APK file is not
+included here:** it has to be built and signed with your own key, and this project does not
+contain a build.
+
+1. Deploy the site (it must be on HTTPS).
+2. Go to [pwabuilder.com](https://www.pwabuilder.com), enter your site's address, and choose
+   **Package for stores → Android**. (Or use the command-line tool
+   [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap).) Download the package.
+3. It gives you a signed `.apk` plus the signing key's **SHA-256 fingerprint** and the
+   **package name** (for example `app.vercel.yourapp`).
+4. In Vercel add `ANDROID_PACKAGE` (the package name) and `ANDROID_SHA256` (the fingerprint;
+   separate several with commas). The site then publishes `/.well-known/assetlinks.json`,
+   which is what lets the app hide the browser bar.
+5. Put the `.apk` somewhere people can download it, for example a GitHub Release, and add its
+   address as `ANDROID_APK_URL` in Vercel.
+6. Redeploy. A **Download Android app (APK)** button now appears under **More**.
+
+Keep your signing key safe: you need the same key for every future update. If PWABuilder
+reports that a service worker is missing, say so and a tiny one can be added (this project
+has none because it is JavaScript-free).
+
+## Speed
+
+- **Connection reuse.** The server keeps its connection to the database open between
+  requests instead of opening a new secure connection every time. That is the biggest saving
+  for the account version.
+- **Cached stylesheet.** The CSS is a separate file that browsers keep for a year, so every
+  page after the first is only about 1.4 KB of compressed HTML (Vercel compresses responses
+  automatically).
+- **Back button is instant.** Pages are sent with `private, no-cache` instead of `no-store`,
+  so Safari and Chrome can restore a page straight from memory when you go back.
+- **Smooth navigation.** Page changes use CSS view transitions where supported (Chrome and
+  Safari 18.2+), and the tab bar stays still.
+- **iPhone details.** No web fonts or images to load, safe-area spacing, no 300 ms tap delay,
+  and inputs sized to avoid Safari's zoom-on-focus.
+- **The one setting that matters most:** make the Vercel function run **near your Supabase
+  database**. Pick the same region for both (for example both in Mumbai/`bom1`) under
+  **Vercel → Settings → Functions → Function Region**. Each page makes one or two database
+  calls, so distance adds up.
+
 ## Add to your home screen
 
 - **Android (Chrome):** menu (⋮) → *Add to Home screen* or *Install app*
@@ -207,6 +303,9 @@ work, because it has no offline mode.
 |----------------------|---------|---------|
 | `APP_UTC_OFFSET_MINUTES` | `330` | Your time zone offset in minutes (330 = India) |
 | `PORT` | `5000` | Port for `python app.py` |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | not set | Turns on accounts and Supabase storage |
+| `ANDROID_APK_URL` | not set | Shows a *Download Android app* button under More (must start with https:// or http://) |
+| `ANDROID_PACKAGE`, `ANDROID_SHA256` | not set | Published at `/.well-known/assetlinks.json` for the Android app |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | not set | Redis connection (alternative names: `KV_REST_API_URL`, `KV_REST_API_TOKEN`) |
 
 ## Security notes
@@ -214,7 +313,11 @@ work, because it has no offline mode.
 - All user text is escaped by Jinja2, so a note like `<script>` is shown as text.
 - A strict Content-Security-Policy is sent, and the pages use no JavaScript at all.
 - Visitor IDs are checked against a strict pattern, so a forged cookie cannot reach other
-  files on the server.
+  files on the server. Sign-in tokens are checked by Supabase on every database call, so a
+  forged token reads and writes nothing.
+- Emailed links open a confirmation page first and act only when you tap the button, so mail
+  scanners cannot use them up. Sign-up and password reset give the same answer whether or not an
+  email has an account.
 - CSV export prefixes cells starting with `=`, `+`, `-` or `@` so spreadsheets don't run them.
 - Uploads are limited to 1 MB. Storage limits: 5000 expenses, 2000 income entries, 50
   recurring rules per visitor.
@@ -222,8 +325,10 @@ work, because it has no offline mode.
 
 ## Limitations
 
-- Identity is cookie-based. There are no logins, so data does not follow you between
-  browsers or devices unless you use backup and import.
+- Without Supabase, identity is cookie-based: data does not follow you between browsers or
+  devices unless you use backup and import.
+- With accounts, the whole expense book is one row, so two devices saving at the same moment
+  means the last save wins.
 - All amounts are in rupees. There is no multi-currency support.
 - No offline mode. Recurring expenses are added when the app is opened, not by a
   background job.
@@ -232,7 +337,7 @@ work, because it has no offline mode.
 ## Ideas for later
 
 Rename or delete categories, budget rollover of unspent money, charts by date range,
-user accounts, multi-currency support, an offline mode.
+sign-in with Google, multi-currency support, an offline mode.
 
 ## License
 
