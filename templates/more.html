@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block heading %}More{% endblock %}
+{% block content %}
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Optional features</h2></div>
+  <div class="setting">
+    <div><b>Income &amp; savings</b><p>Log income and see how much you saved each month.</p></div>
+    <form method="post" action="{{ url_for('toggle', feature='income', state='off' if settings.income else 'on') }}">
+      <button class="btn small {{ '' if settings.income else 'primary' }}" type="submit">{{ 'Turn off' if settings.income else 'Turn on' }}</button></form>
+  </div>
+  {% if settings.income %}<a class="linkrow" href="{{ url_for('income') }}"><span>Open income</span><span class="muted">›</span></a>{% endif %}
+  <div class="setting">
+    <div><b>Recurring expenses</b><p>Rent, subscriptions and EMIs get added automatically each month.</p></div>
+    <form method="post" action="{{ url_for('toggle', feature='recurring', state='off' if settings.recurring else 'on') }}">
+      <button class="btn small {{ '' if settings.recurring else 'primary' }}" type="submit">{{ 'Turn off' if settings.recurring else 'Turn on' }}</button></form>
+  </div>
+  {% if settings.recurring %}<a class="linkrow" href="{{ url_for('recurring') }}"><span>Manage recurring expenses</span><span class="muted">›</span></a>{% endif %}
+</section>
+
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Your data</h2></div>
+  <a class="linkrow" href="{{ url_for('export_csv') }}"><span>Download as CSV (Excel)</span><span class="muted">›</span></a>
+  <a class="linkrow" href="{{ url_for('export_json') }}"><span>Backup everything (JSON)</span><span class="muted">›</span></a>
+  <form method="post" action="{{ url_for('import_json') }}" enctype="multipart/form-data" style="padding: 14px 0">
+    <label class="field" for="file" style="margin-top: 0">Restore from a backup</label>
+    <input id="file" type="file" name="file" accept=".json,application/json" required style="width: 100%; margin-bottom: 10px">
+    <button class="btn small" type="submit">Import</button>
+  </form>
+  <p class="hint" style="padding-bottom: 14px">Your data lives in this browser's private ID. Back up now and then, especially before clearing browser data.</p>
+</section>
+
+<section class="card flush">
+  <details class="tip">
+    <summary>📱 Add to your home screen</summary>
+    <p class="hint" style="margin-bottom: 8px"><b>Android (Chrome)</b></p>
+    <ol><li>Open the browser menu (⋮)</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b></li></ol>
+    <p class="hint" style="margin-bottom: 8px"><b>iPhone (Safari)</b></p>
+    <ol><li>Tap the Share button</li><li>Choose <b>Add to Home Screen</b></li></ol>
+    <p class="hint" style="padding-bottom: 12px">It then opens full screen like an app.</p>
+  </details>
+</section>
+{% endblock %}

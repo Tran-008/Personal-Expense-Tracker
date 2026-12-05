@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block heading %}{{ 'Edit expense' if editing else ('Add income' if kind == 'income' else 'Add expense') }}{% endblock %}
+{% block content %}
+{% if settings.income and not editing %}
+<div class="seg" role="tablist">
+  <a class="{{ 'on' if kind == 'expense' }}" href="{{ url_for('add_form') }}">Expense</a>
+  <a class="{{ 'on' if kind == 'income' }}" href="{{ url_for('add_form', type='income') }}">Income</a>
+</div>
+{% endif %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+<form class="card" method="post" action="{{ url_for('add_income') if kind == 'income' else (url_for('edit', eid=editing.id) if editing else url_for('add')) }}">
+  <div class="amount-box">
+    <span aria-hidden="true">₹</span>
+    <input id="amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount in rupees">
+  </div>
+
+  {% if kind == 'income' %}
+    <label class="field" for="source">Source</label>
+    <input id="source" type="text" name="source" maxlength="40" placeholder="e.g. Salary" value="{{ form.source }}">
+  {% else %}
+    <div class="field-label">Category</div>
+    <div class="chips" role="radiogroup" aria-label="Category">
+      {% for c in cats %}
+      <input type="radio" name="category" id="c{{ loop.index }}" value="{{ c }}" {{ 'checked' if form.category == c }}>
+      <label for="c{{ loop.index }}">{{ c }}</label>
+      {% endfor %}
+    </div>
+    <input type="text" name="new_category" maxlength="30" placeholder="Or type a new category" value="{{ form.new_category if form.new_category is defined else '' }}" style="margin-top: 10px" aria-label="New category">
+  {% endif %}
+
+  <div class="two">
+    <div>
+      <label class="field" for="date">Date</label>
+      <input id="date" type="date" name="date" value="{{ form.date }}" required>
+    </div>
+    {% if kind != 'income' %}
+    <div>
+      <label class="field" for="description">Note (optional)</label>
+      <input id="description" type="text" name="description" maxlength="200" placeholder="What for?" value="{{ form.description }}">
+    </div>
+    {% endif %}
+  </div>
+
+  {% if settings.recurring and not editing and kind != 'income' %}
+  <label class="check"><input type="checkbox" name="repeat" value="1"> Repeat every month</label>
+  {% endif %}
+
+  <div class="btns">
+    <button class="btn primary" type="submit">{{ 'Save changes' if editing else ('Add income' if kind == 'income' else 'Add expense') }}</button>
+    {% if editing %}
+    <a class="btn" href="{{ url_for('expenses', m=editing.date[:7]) }}">Cancel</a>
+    <button class="btn danger" type="submit" form="delete-form">Delete expense</button>
+    {% endif %}
+  </div>
+</form>
+{% if editing %}
+<form id="delete-form" method="post" action="{{ url_for('delete', eid=editing.id) }}"></form>
+{% endif %}
+{% endblock %}

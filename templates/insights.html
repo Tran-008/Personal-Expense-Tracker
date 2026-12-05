@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_ui.html" import month_nav, expense_row with context %}
+{% block heading %}Insights{% endblock %}
+{% block content %}
+{{ month_nav(m, prev_url, next_url, cur_month) }}
+
+{% if not s.count %}
+<section class="card"><div class="empty"><span class="big">📊</span>Nothing to analyse in {{ month_label(m) }} yet.</div></section>
+{% else %}
+<section class="stat2">
+  <div class="card"><div class="k">Spent</div><div class="v">{{ s.spent|inr0 }}</div>
+    <div class="s">{% if change is not none %}<span class="{{ 'up' if change > 0 else 'down' }}">{{ '▲' if change > 0 else '▼' }} {{ change|abs }}%</span> vs {{ month_label(prev.month, short=True) }}{% else %}{{ s.count }} expenses{% endif %}</div></div>
+  <div class="card"><div class="k">Per day</div><div class="v">{{ s.per_day|inr0 }}</div><div class="s">average</div></div>
+  {% if settings.income %}
+  <div class="card"><div class="k">Income</div><div class="v">{{ s.income|inr0 }}</div><div class="s">this month</div></div>
+  <div class="card"><div class="k">Saved</div><div class="v {{ 'down' if s.saved >= 0 else 'up' }}">{{ s.saved|inr0 }}</div><div class="s">{% if s.save_rate is not none %}{{ s.save_rate }}% of income{% else %}no income logged{% endif %}</div></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="sec-head"><h2>Where it went</h2></div>
+  {% for c, v in s.cats %}
+  <div class="brow">
+    <div class="head"><span><b>{{ c }}</b>{% if loop.first %} <span class="tag">TOP</span>{% endif %}</span><span><b>{{ v|inr0 }}</b> <span class="muted">· {{ (v / s.spent * 100)|round|int }}%</span></span></div>
+    <div class="bar cat" style="--h: {{ hue(c) }}"><i style="width: {{ [(v / s.cats[0][1] * 100)|round|int, 3]|max }}%"></i></div>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Biggest expenses</h2></div>
+  {% for e in biggest %}{{ expense_row(e) }}{% endfor %}
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="sec-head"><h2>Last 12 months</h2></div>
+  <div class="trend" style="margin-top: 10px">
+    {% for t in trend %}
+    <a class="{{ 'sel' if t.selected }}" href="{{ url_for('insights', m=t.key) }}" title="{{ month_label(t.key) }}: {{ t.total|inr }}">
+      <i style="height: {{ t.height }}%"></i><span>{{ t.short[0] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  <p class="hint" style="margin-top: 10px">Tap a bar to open that month.</p>
+</section>
+
+{% if savings %}
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Savings by month</h2></div>
+  {% for r in savings|reverse %}
+  <div class="row"><span class="t"><b>{{ month_label(r.month) }}</b><small>Income {{ r.income|inr0 }} · Spent {{ r.spent|inr0 }}</small></span>
+    <span class="amt {{ 'down' if r.saved >= 0 else 'up' }}">{{ r.saved|inr0 }}</span></div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

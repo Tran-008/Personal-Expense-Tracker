@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_ui.html" import month_nav with context %}
+{% block heading %}Budget{% endblock %}
+{% block content %}
+{{ month_nav(m, prev_url, next_url, cur_month) }}
+
+<form method="post" action="{{ url_for('save_budget') }}" style="display: grid; gap: 16px">
+  <input type="hidden" name="m" value="{{ m }}">
+
+  <section class="card">
+    <label class="field" for="total" style="margin-top: 0">Monthly budget (₹)</label>
+    <input id="total" type="number" name="total" min="0" step="1" inputmode="decimal" placeholder="e.g. 30000"
+           value="{{ (s.budget|int if s.budget == s.budget|int else s.budget) if s.budget else '' }}">
+    <p class="hint" style="margin-top: 8px">Applies to {{ month_label(m) }} and every month after, until you change it.</p>
+    {% if s.budget %}
+    <div class="bar {{ s.status if s.status in ('warn', 'over') }}" style="height: 12px; margin-top: 14px"><i style="width: {{ [s.pct, 100]|min }}%"></i></div>
+    <div class="bsmall"><span>Spent {{ s.spent|inr0 }}</span>
+      <span class="{{ s.status if s.status in ('warn', 'over') }}">{% if s.left < 0 %}Over by {{ (-s.left)|inr0 }}{% else %}{{ s.left|inr0 }} left{% endif %}</span></div>
+    {% endif %}
+  </section>
+
+  <section class="card flush">
+    <div class="sec-head" style="padding-top: 14px"><h2>Category limits</h2><span class="hint">optional</span></div>
+    {% for r in rows %}
+    <div class="brow">
+      <div class="head">
+        <span><span class="dot" style="--h: {{ hue(r.name) }}; display: inline-grid; width: 30px; height: 30px; border-radius: 9px; font-size: .85rem; vertical-align: middle; margin-right: 8px">{{ r.name[0]|upper }}</span><b>{{ r.name }}</b></span>
+        <input type="hidden" name="cname" value="{{ r.name }}">
+        <input type="number" name="camt" min="0" step="1" inputmode="decimal" placeholder="No limit" aria-label="Limit for {{ r.name }}"
+               value="{{ (r.limit|int if r.limit == r.limit|int else r.limit) if r.limit else '' }}">
+      </div>
+      {% if r.limit %}
+      <div class="bar {{ r.status if r.status in ('warn', 'over') }}"><i style="width: {{ [r.pct, 100]|min }}%"></i></div>
+      <div class="bsmall"><span>{{ r.spent|inr0 }} of {{ r.limit|inr0 }}</span><span class="{{ r.status if r.status in ('warn', 'over') }}">{{ 'Over limit' if r.status == 'over' else r.pct ~ '% used' }}</span></div>
+      {% elif r.spent %}
+      <div class="bsmall"><span>{{ r.spent|inr0 }} spent</span><span>no limit</span></div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+
+  <div class="savebar"><button class="btn primary" type="submit">Save budget</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_ui.html" import month_nav, day_groups with context %}
+{% block heading %}Expenses{% endblock %}
+{% block content %}
+{% if not everywhere %}{{ month_nav(m, prev_url, next_url, cur_month) }}{% endif %}
+
+<details class="filter" {{ 'open' if filtered }}>
+  <summary><span>Search &amp; filter{% if filtered %} · on{% endif %}</span><span class="muted">▾</span></summary>
+  <form method="get" action="{{ url_for('expenses') }}">
+    <input type="hidden" name="m" value="{{ m }}">
+    <label class="field" for="q">Search</label>
+    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Description or category">
+    <label class="field" for="cat">Category</label>
+    <select id="cat" name="category">
+      <option value="">All categories</option>
+      {% for c in used_cats %}<option value="{{ c }}" {{ 'selected' if c == cat_f }}>{{ c }}</option>{% endfor %}
+    </select>
+    <label class="check"><input type="checkbox" name="all" value="1" {{ 'checked' if everywhere }}> Search all months</label>
+    <div class="btns two">
+      <button class="btn primary" type="submit">Apply</button>
+      <a class="btn" href="{{ url_for('expenses', m=m) }}">Clear</a>
+    </div>
+  </form>
+</details>
+
+<section class="card flush">
+  {% if groups %}
+  <div class="sec-head" style="padding-top: 14px"><h2>{{ count }} expense{{ '' if count == 1 else 's' }}</h2><span class="muted"><b>{{ total|inr }}</b></span></div>
+  {{ day_groups(groups) }}
+  {% elif filtered %}
+  <div class="empty"><span class="big">🔍</span>Nothing matches your search.</div>
+  {% else %}
+  <div class="empty"><span class="big">🧾</span>No expenses in {{ month_label(m) }}.<br><a href="{{ url_for('add_form') }}">Add one</a></div>
+  {% endif %}
+</section>
+<p class="hint" style="text-align: center">Tap an expense to edit or delete it.</p>
+{% endblock %}

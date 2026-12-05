@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_ui.html" import month_nav with context %}
+{% block heading %}Income{% endblock %}
+{% block content %}
+{{ month_nav(m, prev_url, next_url, cur_month) }}
+<section class="triple">
+  <div class="card"><div class="k">Income</div><div class="v">{{ s.income|inr0 }}</div></div>
+  <div class="card"><div class="k">Spent</div><div class="v">{{ s.spent|inr0 }}</div></div>
+  <div class="card"><div class="k">Saved</div><div class="v {{ 'pos' if s.saved >= 0 else 'neg' }}">{{ s.saved|inr0 }}</div></div>
+</section>
+<a class="btn primary" href="{{ url_for('add_form', type='income') }}">Add income</a>
+<section class="card flush">
+  {% for e in items %}
+  <div class="row income">
+    <span class="dot" style="--h: 150">₹</span>
+    <span class="t"><b>{{ e.source }}</b><small>{{ e.date }}</small></span>
+    <span class="amt">+{{ e.amount|inr }}</span>
+    <form method="post" action="{{ url_for('delete_income', iid=e.id) }}" style="margin: 0"><button class="btn small danger" type="submit" aria-label="Remove {{ e.source }}">✕</button></form>
+  </div>
+  {% else %}
+  <div class="empty"><span class="big">💰</span>No income logged for {{ month_label(m) }}.</div>
+  {% endfor %}
+</section>
+{% endblock %}

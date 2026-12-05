@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_ui.html" import month_nav, day_groups with context %}
+{% block heading %}Home{% endblock %}
+{% block content %}
+{{ month_nav(m, prev_url, next_url, cur_month) }}
+
+{% if s.budget %}
+<section class="hero {{ s.status if s.status in ('warn', 'over') }}" aria-label="Budget">
+  <div class="kicker">{% if s.left < 0 %}Over budget by{% elif s.is_current %}Left this month{% else %}Left from budget{% endif %}</div>
+  <div class="big">{{ s.left|abs|inr }}</div>
+  <div class="meter" role="progressbar" aria-valuenow="{{ [s.pct, 100]|min }}" aria-valuemin="0" aria-valuemax="100"><i style="width: {{ [s.pct, 100]|min }}%"></i></div>
+  <div class="split"><span>Spent {{ s.spent|inr0 }} ({{ s.pct }}%)</span><span>Budget {{ s.budget|inr0 }}</span></div>
+  {% if s.is_current and (s.safe_per_day is not none or s.projected) %}
+  <div class="foot">
+    {% if s.left >= 0 %}<div>You can spend <b>{{ s.safe_per_day|inr0 }}</b> a day for the next {{ s.days_left }} day{{ '' if s.days_left == 1 else 's' }}</div>{% endif %}
+    {% if s.projected %}<div>At this pace: <b>{{ s.projected|inr0 }}</b> by month end</div>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section class="hero" aria-label="Spending">
+  <div class="kicker">Spent in {{ month_label(m) }}</div>
+  <div class="big">{{ s.spent|inr }}</div>
+  <div class="split"><span>{{ s.count }} expense{{ '' if s.count == 1 else 's' }}</span>{% if s.per_day %}<span>{{ s.per_day|inr0 }} / day</span>{% endif %}</div>
+  <a class="cta" href="{{ url_for('budget', m=m) }}">Set a monthly budget</a>
+</section>
+{% endif %}
+
+{% if settings.income %}
+<section class="triple" aria-label="Income and savings">
+  <div class="card"><div class="k">Income</div><div class="v">{{ s.income|inr0 }}</div></div>
+  <div class="card"><div class="k">Spent</div><div class="v">{{ s.spent|inr0 }}</div></div>
+  <div class="card"><div class="k">Saved</div><div class="v {{ 'pos' if s.saved >= 0 else 'neg' }}">{{ s.saved|inr0 }}</div></div>
+</section>
+{% endif %}
+
+{% for r in alerts %}
+<a class="note {{ r.status }}" href="{{ url_for('budget', m=m) }}">
+  <span>{{ '🔴' if r.status == 'over' else '🟠' }}</span>
+  <span><b>{{ r.name }}</b>: {{ 'over limit' if r.status == 'over' else r.pct ~ '% used' }} ({{ r.spent|inr0 }} of {{ r.limit|inr0 }})</span>
+</a>
+{% endfor %}
+
+{% if s.top %}
+<a class="note info" href="{{ url_for('insights', m=m) }}">
+  <span>🏆</span><span>Top category: <b>{{ s.top[0] }}</b> · {{ s.top[1]|inr0 }} ({{ (s.top[1] / s.spent * 100)|round|int }}%)</span>
+</a>
+{% endif %}
+
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Recent</h2>{% if s.count %}<a href="{{ url_for('expenses', m=m) }}">See all</a>{% endif %}</div>
+  {% if groups %}
+    {{ day_groups(groups) }}
+  {% else %}
+    <div class="empty"><span class="big">🧾</span>No expenses in {{ month_label(m) }} yet.<br>Tap the <b>+</b> button to add one.</div>
+  {% endif %}
+</section>
+{% endblock %}

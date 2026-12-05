@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block heading %}Recurring{% endblock %}
+{% block content %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+<section class="card flush">
+  {% for r in rules %}
+  <div class="row">
+    <span class="dot" style="--h: {{ hue(r.category) }}">{{ r.category[0]|upper }}</span>
+    <span class="t"><b>{{ r.name }}</b><small>{{ r.amount|inr }} · {{ r.category }} · day {{ r.day }} {% if not r.active %}<span class="tag paused">PAUSED</span>{% endif %}</small></span>
+    <form method="post" action="{{ url_for('toggle_rule', rid=r.id) }}" style="margin: 0"><button class="btn small" type="submit">{{ 'Resume' if not r.active else 'Pause' }}</button></form>
+    <form method="post" action="{{ url_for('delete_rule', rid=r.id) }}" style="margin: 0"><button class="btn small danger" type="submit" aria-label="Delete {{ r.name }}">✕</button></form>
+  </div>
+  {% else %}
+  <div class="empty"><span class="big">🔁</span>No recurring expenses yet.<br>Add rent, a subscription or an EMI below.</div>
+  {% endfor %}
+</section>
+
+<form class="card" method="post" action="{{ url_for('add_rule') }}">
+  <div class="sec-head"><h2>Add recurring expense</h2></div>
+  <label class="field" for="name">Name</label>
+  <input id="name" type="text" name="name" maxlength="40" placeholder="e.g. House rent" value="{{ form.name }}" required>
+  <div class="two">
+    <div><label class="field" for="ramount">Amount (₹)</label>
+      <input id="ramount" type="number" name="amount" step="0.01" min="0.01" inputmode="decimal" value="{{ form.amount }}" required></div>
+    <div><label class="field" for="day">Day of month (1-28)</label>
+      <input id="day" type="number" name="day" min="1" max="28" value="{{ form.day }}" required></div>
+  </div>
+  <label class="field" for="rcat">Category</label>
+  <select id="rcat" name="category">
+    {% for c in cats %}<option value="{{ c }}" {{ 'selected' if form.category == c }}>{{ c }}</option>{% endfor %}
+  </select>
+  <input type="text" name="new_category" maxlength="30" placeholder="Or a new category" style="margin-top: 10px" aria-label="New category">
+  <label class="field" for="start">Starts in</label>
+  <input id="start" type="month" name="start" value="{{ form.start }}" pattern="\d{4}-\d{2}" required>
+  <p class="hint" style="margin-top: 8px">It is added on that day every month. If the day has already passed this month, it is added right away.</p>
+  <div class="btns"><button class="btn primary" type="submit">Add recurring expense</button></div>
+</form>
+{% endblock %}
