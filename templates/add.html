@@ -11,8 +11,8 @@
 
 <form class="card" method="post" action="{{ url_for('add_income') if kind == 'income' else (url_for('edit', eid=editing.id) if editing else url_for('add')) }}">
   <div class="amount-box">
-    <span aria-hidden="true">₹</span>
-    <input id="amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount in rupees">
+    <span aria-hidden="true">{{ settings.currency }}</span>
+    <input id="amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount">
   </div>
 
   {% if kind == 'income' %}

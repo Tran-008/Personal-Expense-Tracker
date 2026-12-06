@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Plan · Expense Tracker{% endblock %}
+{% block heading %}Plan{% endblock %}
+{% block content %}
+{% if s.safe_today is not none %}
+<section class="card safe" aria-label="Safe to spend">
+  <div class="sec-head"><h2>Safe to spend today</h2></div>
+  <div class="safe-amt {{ 'neg' if s.safe_today < 0 }}">{{ [s.safe_today, 0]|max|inr0 }}</div>
+  <p class="hint">{% if s.safe_today < 0 %}You're {{ (-s.safe_today)|inr0 }} past today's share. Spend a little less tomorrow to catch up.{% else %}Today's share is {{ s.allowance|inr0 }}{% if s.today_spent %}, and you've spent {{ s.today_spent|inr0 }} so far{% endif %}.{% endif %}
+  {% if s.committed %} {{ s.committed|inr0 }} is held back for bills still to come this month.{% endif %}</p>
+  <div class="triple plan3">
+    <div class="card"><div class="k">Days left</div><div class="v">{{ s.days_left }}</div></div>
+    <div class="card"><div class="k">Left to spend</div><div class="v">{{ s.room|inr0 }}</div></div>
+    <div class="card"><div class="k">Budget used</div><div class="v">{{ s.pct }}%</div></div>
+  </div>
+</section>
+
+<form class="card calc" method="get" action="{{ url_for('plan') }}">
+  <div class="sec-head"><h2>Can I afford it?</h2></div>
+  <p class="hint">Type an amount to see what it does to the rest of your month.</p>
+  <div class="calc-row">
+    <input id="amt" name="amt" type="text" inputmode="decimal" placeholder="e.g. 1500" value="{{ raw }}" autocomplete="off" aria-label="Amount to check">
+    <button class="btn primary" type="submit">Check</button>
+  </div>
+  {% if bad %}<p class="calc-res bad">Enter an amount greater than 0.</p>
+  {% elif afford %}
+  <p class="calc-res {{ 'ok' if afford.ok else 'bad' }}">
+    {% if afford.ok %}✅ Yes. You'd have {{ afford.after|inr0 }} left, about {{ afford.per_day_after|inr0 }} a day for {{ afford.days }} day{{ '' if afford.days == 1 else 's' }}.
+    {% else %}⚠️ That's {{ (-afford.after)|inr0 }} more than you can safely spend this month.{% endif %}
+  </p>{% endif %}
+</form>
+{% else %}
+<section class="card"><div class="empty"><span class="big">🎯</span>Set a monthly budget to unlock <b>safe to spend</b> and the affordability check.
+  <div class="btns" style="margin-top: 14px"><a class="btn primary" href="{{ url_for('budget') }}">Set a budget</a></div></div></section>
+{% endif %}
+
+<section class="card">
+  <div class="sec-head"><h2>No-spend streak</h2></div>
+  {% if streak %}
+  <div class="safe-amt">{{ '🔥' if streak.current >= 2 else '🌱' }} {{ streak.current }} day{{ '' if streak.current == 1 else 's' }}</div>
+  <p class="hint">{% if streak.current == 0 %}You spent today. A fresh streak starts tomorrow if you skip spending.{% else %}Days in a row without spending.{% endif %} Your best run is {{ streak.best }} day{{ '' if streak.best == 1 else 's' }}.</p>
+  {% else %}<p class="hint">Add your first expense and your streak starts counting.</p>{% endif %}
+</section>
+
+{% if settings.recurring %}
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Bills coming up</h2><a href="{{ url_for('recurring') }}">Manage</a></div>
+  {% for b in bills %}
+  <div class="row"><span class="dot">🔔</span><span class="t"><b>{{ b.name }}</b><small>{{ b.due.strftime('%a, %d %b') }} · {{ 'tomorrow' if b.in_days == 1 else 'in ' ~ b.in_days ~ ' days' }}</small></span><span class="amt">{{ b.amount|inr0 }}</span></div>
+  {% else %}<p class="hint" style="padding: 0 6px 14px">Nothing due in the next 30 days.</p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

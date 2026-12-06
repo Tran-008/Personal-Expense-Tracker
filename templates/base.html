@@ -1,11 +1,11 @@
 {% from "_ui.html" import icon with context %}<!doctype html>
-<html lang="en">
+<html lang="en"{% if theme_attr %} data-theme="{{ theme_attr }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{% block title %}Expense Tracker{% endblock %}</title>
 <meta name="description" content="Track daily spending and stay within your monthly budget.">
-<meta name="theme-color" content="#4f46e5">
+<meta name="theme-color" content="{{ accent_hex }}">
 <link rel="manifest" href="{{ url_for('manifest') }}">
 <link rel="apple-touch-icon" href="{{ url_for('apple_icon') }}">
 <link rel="icon" type="image/png" href="{{ url_for('icon', name='192') }}">
@@ -16,6 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Expenses">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="{{ css_url }}">
+{% if theme_css %}<style>{{ theme_css|safe }}</style>{% endif %}
 </head>
 <body>
 
@@ -41,6 +42,9 @@
   <div class="banner">⚠️ Demo storage: data may be wiped. Connect a database (see README) or use Backup under More.</div>
   {% endif %}
   <main class="page">
+    {% if apk_url and is_android and not local_app and not bare %}
+    <a class="apkbar" href="{{ url_for('download_android') }}" download><span>🤖 Faster on Android: get the app</span><b>Download APK</b></a>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

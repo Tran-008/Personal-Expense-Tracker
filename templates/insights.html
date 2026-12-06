@@ -18,11 +18,31 @@
 </section>
 
 <section class="card">
+  <div class="sec-head"><h2>Spending split</h2></div>
+  <div class="pie-wrap">
+    <div class="pie" role="img" aria-label="Donut chart of spending by category">
+      <svg viewBox="0 0 42 42" aria-hidden="true">
+        <circle class="track" cx="21" cy="21" r="15.9155"/>
+        {% for p in pie %}
+        <circle class="slice" cx="21" cy="21" r="15.9155" style="{% if p.hue is not none %}--h: {{ p.hue }}{% else %}--h: 220; --sat: 8%{% endif %}; stroke-dasharray: {{ p.len }} {{ 100 - p.len }}; stroke-dashoffset: {{ 25 - p.start }}"/>
+        {% endfor %}
+      </svg>
+      <div class="mid"><b>{{ s.spent|inr0 }}</b><span>{{ s.cats|length }} categor{{ 'y' if s.cats|length == 1 else 'ies' }}</span></div>
+    </div>
+    <ul class="legend">
+      {% for p in pie %}
+      <li><i style="--h: {{ p.hue if p.hue is not none else 220 }}{% if p.hue is none %}; --sat: 8%{% endif %}"></i><span>{{ p.name }}</span><b>{{ p.pct }}%</b></li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="card">
   <div class="sec-head"><h2>Where it went</h2></div>
   {% for c, v in s.cats %}
   <div class="brow">
     <div class="head"><span><b>{{ c }}</b>{% if loop.first %} <span class="tag">TOP</span>{% endif %}</span><span><b>{{ v|inr0 }}</b> <span class="muted">· {{ (v / s.spent * 100)|round|int }}%</span></span></div>
-    <div class="bar cat" style="--h: {{ hue(c) }}"><i style="width: {{ [(v / s.cats[0][1] * 100)|round|int, 3]|max }}%"></i></div>
+    <div class="bar cat" style="--h: {{ chues[c] }}"><i style="width: {{ [(v / s.cats[0][1] * 100)|round|int, 3]|max }}%"></i></div>
   </div>
   {% endfor %}
 </section>

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["briefcase"]
+
+[tool.briefcase]
+project_name = "Expense Tracker"
+bundle = "app.expensetracker"
+version = "1.0.0"
+url = "https://example.com/expensetracker"
+author = "Expense Tracker"
+author_email = "nobody@example.com"
+license.file = "LICENSE"
+
+[tool.briefcase.app.expensetracker]
+formal_name = "Expense Tracker"
+description = "Private, offline expense tracker"
+sources = ["src/expensetracker"]
+requires = ["flask>=3.0"]
+icon = "icon"
+
+[tool.briefcase.app.expensetracker.iOS]
+requires = ["toga-iOS~=0.5"]
+# Allow the app's own server on this phone (127.0.0.1) and nothing else.
+info."NSAppTransportSecurity" = { NSAllowsLocalNetworking = true }

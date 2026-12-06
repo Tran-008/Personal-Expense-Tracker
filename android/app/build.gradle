@@ -1,0 +1,57 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+android {
+    namespace "app.expensetracker.local"
+    compileSdk 35
+    defaultConfig {
+        applicationId "app.expensetracker.local"
+        minSdk 24
+        targetSdk 35
+        versionCode (System.getenv("VERSION_CODE") ?: "1") as int
+        versionName (System.getenv("VERSION_NAME") ?: "1.0")
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+    }
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEYSTORE_FILE")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Unsigned if no keystore is provided (see README); debug signing keeps it installable.
+            signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDirs += "$buildDir/generated/webapp"
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.12"
+        pip { install "flask>=3.0" }
+    }
+}
+
+// Copy the real web app (the same code that runs on Vercel) into the APK's assets.
+tasks.register("syncWebApp", Copy) {
+    from("../..") {
+        include "*.py", "templates/**", "assets/*.png"
+        exclude "tools/**", "android/**"
+    }
+    into "$buildDir/generated/webapp/webapp"
+}
+preBuild.dependsOn "syncWebApp"

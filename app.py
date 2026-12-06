@@ -17,6 +17,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
+from jinja2 import pass_context
 from flask import (Flask, Response, abort, g, jsonify, redirect, render_template,
                    request, send_from_directory, url_for)
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -33,13 +34,24 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 1_000_000  # 1 MB upload limit
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
-store = make_store()
+# LOCAL_APP: running inside the Android app. Everything stays on the phone: no accounts, no
+# network. Data is a file in the app's private storage, and only the app's own WebView may
+# talk to this server (it must present a random per-launch token).
+LOCAL_DIR = os.environ.get("EXPENSE_LOCAL_DIR", "").strip()
+LOCAL_APP = bool(LOCAL_DIR)
+LOCAL_TOKEN = os.environ.get("EXPENSE_LOCAL_TOKEN", "")
+LOCAL_UID = "this-device-only-0000"
+if LOCAL_APP:
+    from storage import FileStore
+    store = FileStore(LOCAL_DIR)
+else:
+    store = make_store()
 # With Supabase configured, everyone must create an account and sign in, and each
 # account gets its own private data. Without it the app works anonymously, as before.
 AUTH_ON = isinstance(store, SupabaseStore)
 SESSION_COOKIES = ("sb_at", "sb_rt")
 PUBLIC_PAGES = {"login", "signup", "forgot", "confirm", "confirm_post"}
-OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "assetlinks"}  # "Add to home screen" files need no sign-in
+OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "assetlinks", "download_android"}  # "Add to home screen" files need no sign-in
 
 # The stylesheet is a separate, permanently cacheable file (its name changes whenever the
 # CSS changes), so after the first page every other page only has to send HTML.
@@ -57,7 +69,16 @@ ANDROID_SHA256 = [x.strip() for x in os.environ.get("ANDROID_SHA256", "").split(
 
 # Servers run in UTC; use your own time zone so "today" is right for you.
 # Default is India (UTC+05:30). Change with APP_UTC_OFFSET_MINUTES.
-TZ = timezone(timedelta(minutes=int(os.environ.get("APP_UTC_OFFSET_MINUTES", "330"))))
+def _offset():
+    try:
+        return int(os.environ.get("APP_UTC_OFFSET_MINUTES", "330"))
+    except ValueError:
+        return 330
+
+
+TZ = timezone(timedelta(minutes=_offset()))
+if LOCAL_APP:
+    APK_URL = ""
 
 MESSAGES = {
     "added": "Expense added",
@@ -76,6 +97,7 @@ MESSAGES = {
     "welcome": "Welcome! Your account is ready",
     "signed_out": "Signed out",
     "pwchanged": "Password updated",
+    "prefs": "Preferences saved",
 }
 ERRORS = {
     "bad_date": "Enter a valid date.",
@@ -118,8 +140,26 @@ def cat_icon(name):
 
 
 app.jinja_env.globals.update(cat_icon=cat_icon, cat_emoji=cat_emoji)
-app.jinja_env.filters["inr"] = L.inr
-app.jinja_env.filters["inr0"] = L.inr0
+def _money_style():
+    d = g.get("data")
+    st = d["settings"] if d else L.SETTING_DEFAULTS
+    return st["currency"], st["decimals"]
+
+
+@pass_context
+def _f_inr(ctx, value):
+    sym, dec = _money_style()
+    return L.inr(value, sym, dec)
+
+
+@pass_context
+def _f_inr0(ctx, value):
+    sym, _ = _money_style()
+    return L.inr0(value, sym)
+
+
+app.jinja_env.filters["inr"] = _f_inr
+app.jinja_env.filters["inr0"] = _f_inr0
 app.jinja_env.globals.update(hue=L.hue, month_label=L.month_label)
 
 
@@ -139,6 +179,17 @@ def identify_visitor():
     g.token = g.user = g.set_tokens = None
     g.clear_tokens = False
     g.new_uid = False
+    if LOCAL_APP:
+        g.uid = LOCAL_UID
+        if request.endpoint in ("manifest", "icon", "apple_icon", "css"):
+            return None
+        if not (LOCAL_TOKEN and secrets.compare_digest(request.cookies.get("lt", ""), LOCAL_TOKEN)):
+            t = request.args.get("t", "")
+            if LOCAL_TOKEN and secrets.compare_digest(t, LOCAL_TOKEN):
+                g.set_local = True
+                return redirect(request.path or "/")
+            abort(403)
+        return None
     if AUTH_ON:
         g.uid = ""
         if request.endpoint in OPEN_FILES:
@@ -169,6 +220,8 @@ def identify_visitor():
 @app.after_request
 def finish(resp):
     secure = request.is_secure
+    if g.get("set_local"):
+        resp.set_cookie("lt", LOCAL_TOKEN, httponly=True, samesite="Strict", max_age=60 * 60 * 24 * 365)
     if g.get("set_tokens"):
         for name, value in zip(SESSION_COOKIES, g.set_tokens):
             resp.set_cookie(name, value, max_age=60 * 60 * 24 * 30, httponly=True,
@@ -211,7 +264,7 @@ def load():
         "expenses": [e for e in as_list(raw.get("expenses")) if isinstance(e, dict) and L.valid_record(e)],
         "categories": cats,
         "budgets": L.clean_budgets(raw.get("budgets")),
-        "settings": {"income": bool(s.get("income")), "recurring": bool(s.get("recurring"))},
+        "settings": L.clean_settings(s),
         "income": [e for e in as_list(raw.get("income")) if isinstance(e, dict) and L.valid_income(e)],
         "recurring": [r for r in as_list(raw.get("recurring")) if isinstance(r, dict) and L.valid_rule(r)],
         "trash": trash,
@@ -249,10 +302,13 @@ def next_id(items):
 
 @app.context_processor
 def common():
-    base = {"settings": {"income": False, "recurring": False}, "undo": None,
+    base = {"settings": dict(L.SETTING_DEFAULTS), "undo": None, "theme_css": "", "theme_attr": "",
+            "accent_hex": L.ACCENTS["indigo"],
             "persistent": store.persistent, "msg": MESSAGES.get(request.args.get("msg", "")),
             "today_iso": today().isoformat(), "cur_month": cur_month(),
-            "auth_on": AUTH_ON, "css_url": CSS_URL, "apk_url": APK_URL, "user_email": (g.get("user") or {}).get("email", "")}
+            "auth_on": AUTH_ON, "css_url": CSS_URL, "apk_url": APK_URL, "local_app": LOCAL_APP,
+            "is_android": "android" in request.headers.get("User-Agent", "").lower(),
+            "user_email": (g.get("user") or {}).get("email", "")}
     if AUTH_ON and not g.get("user"):
         return base  # sign-in pages and error pages need no data
     try:
@@ -264,7 +320,11 @@ def common():
         elapsed = time.time() - t["at"]
         if 0 <= elapsed < UNDO_SECONDS:
             base["undo"] = {"expense": t["expense"], "elapsed": round(elapsed, 2), "seconds": UNDO_SECONDS}
-    base["settings"] = d["settings"]
+    st = d["settings"]
+    base["settings"] = st
+    base["theme_css"] = L.accent_css(st["accent"])
+    base["theme_attr"] = st["theme"] if st["theme"] != "auto" else ""
+    base["accent_hex"] = L.ACCENTS[st["accent"]]
     return base
 
 
@@ -293,15 +353,59 @@ def home():
     s = L.summarize(d, m, today())
     recent = L.group_by_day(s["items"], today())
     shown, groups = 0, []
-    for grp in recent:  # keep the home list short: about 6 rows
-        if shown >= 6:
+    limit = d["settings"]["recent"]
+    for grp in recent:  # keep the home list short (3, 6 or 10 rows, your choice)
+        if shown >= limit:
             break
-        grp = dict(grp, items=grp["items"][:6 - shown])
+        grp = dict(grp, items=grp["items"][:limit - shown])
         shown += len(grp["items"])
         groups.append(grp)
     alerts = [r for r in s["cat_rows"] if r["status"] in ("warn", "over")][:3]
-    return page("home.html", "home", m=m, s=s, groups=groups, alerts=alerts,
+    st = d["settings"]
+    bills = L.upcoming_rules(d, today(), 7) if st["recurring"] and st["show_bills"] and s["is_current"] else []
+    streak = L.no_spend_streak(d["expenses"], today()) if st["show_streak"] and s["is_current"] else None
+    return page("home.html", "home", m=m, s=s, groups=groups, alerts=alerts, bills=bills, streak=streak,
                 has_more=s["count"] > shown)
+
+
+@app.get("/plan")
+def plan():
+    """Safe to spend today, the "can I afford it?" calculator, streak and upcoming bills."""
+    d = D()
+    m = cur_month()
+    s = L.summarize(d, m, today())
+    raw = request.args.get("amt", "").strip()
+    amt = L.parse_amount(raw) if raw else None
+    return page("plan.html", "more", s=s, raw=raw[:12], bad=bool(raw) and amt is None,
+                afford=L.can_afford(s, amt) if amt else None,
+                streak=L.no_spend_streak(d["expenses"], today()),
+                bills=L.upcoming_rules(d, today(), 30) if d["settings"]["recurring"] else [])
+
+
+# ------------------------------------------------------- personalise
+@app.get("/settings")
+def settings_page():
+    D()
+    return page("settings.html", "more", accents=L.ACCENTS, currencies=L.CURRENCIES,
+                warn_choices=L.WARN_CHOICES, recent_choices=L.RECENT_CHOICES)
+
+
+@app.post("/settings")
+def settings_save():
+    d = D()
+    f = request.form
+    if f.get("reset"):
+        keep = {k: d["settings"][k] for k in ("income", "recurring")}
+        d["settings"] = L.clean_settings(keep)
+    else:
+        raw = {k: d["settings"][k] for k in ("income", "recurring")}  # feature switches live on More
+        raw.update({k: f.get(k) for k in ("name", "theme", "accent", "currency", "warn_pct", "recent")})
+        for k in ("decimals", "show_safe", "show_streak", "show_bills", "show_top"):
+            raw[k] = f.get(k) == "1"
+        d["settings"] = L.clean_settings(raw)
+    if not try_save():
+        return redirect(url_for("settings_page", msg="save_failed"))
+    return redirect(url_for("settings_page", msg="prefs"))
 
 
 @app.get("/expenses")
@@ -340,7 +444,7 @@ def insights():
         savings = [L.summarize(d, x, today()) for x in months[-6:]]
         savings = [r for r in savings if r["income"] or r["spent"]]
     return page("insights.html", "insights", m=m, s=s, prev=prev, change=change,
-                trend=trend, biggest=biggest, savings=savings)
+                trend=trend, biggest=biggest, savings=savings, pie=L.pie_slices(s["cats"], s["spent"]), chues=L.chart_hues(s["cats"]))
 
 
 @app.get("/more")
@@ -455,7 +559,7 @@ def budget():
     s = L.summarize(d, m, today())
     spent_by = dict(s["cats"])
     rows = [{"name": c, "limit": s["cat_budgets"].get(c, 0), "spent": round(spent_by.get(c, 0), 2),
-             "status": L.status_for(spent_by.get(c, 0), s["cat_budgets"].get(c, 0)),
+             "status": L.status_for(spent_by.get(c, 0), s["cat_budgets"].get(c, 0), d["settings"]["warn_pct"] / 100),
              "pct": round(spent_by.get(c, 0) / s["cat_budgets"][c] * 100) if s["cat_budgets"].get(c) else 0}
             for c in category_order(d)]
     own = m in d["budgets"]
@@ -784,6 +888,7 @@ def import_json():
     extra = data if isinstance(data, dict) else {}
 
     d = D()
+    was_empty = not d["expenses"] and not d["income"] and not d["recurring"]
     seen = {(e["date"], e["amount"], e["category"], e.get("description", "")) for e in d["expenses"]}
     nid = next_id(d["expenses"])
     added = 0
@@ -826,6 +931,8 @@ def import_json():
     if isinstance(st, dict):
         for k in ("income", "recurring"):
             d["settings"][k] = d["settings"][k] or bool(st.get(k))
+        if was_empty:  # restoring into an empty app: bring the look along too
+            d["settings"] = L.clean_settings({**st, **{k: d["settings"][k] for k in ("income", "recurring")}})
     if not try_save():
         return redirect(url_for("more", msg="bad_file"))
     return redirect(url_for("more", imported=added))
@@ -868,6 +975,14 @@ def css(version):
     resp = Response(CSS_TEXT, mimetype="text/css")
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
     return resp
+
+
+@app.get("/download/android")
+def download_android():
+    """Stable link that starts the APK download (used by the Android banner)."""
+    if not APK_URL:
+        abort(404)
+    return redirect(APK_URL, 302)
 
 
 @app.get("/.well-known/assetlinks.json")

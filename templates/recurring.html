@@ -20,7 +20,7 @@
   <label class="field" for="name">Name</label>
   <input id="name" type="text" name="name" maxlength="40" placeholder="e.g. House rent" value="{{ form.name }}" required>
   <div class="two">
-    <div><label class="field" for="ramount">Amount (₹)</label>
+    <div><label class="field" for="ramount">Amount ({{ settings.currency }})</label>
       <input id="ramount" type="number" name="amount" step="0.01" min="0.01" inputmode="decimal" value="{{ form.amount }}" required></div>
     <div><label class="field" for="day">Day of month (1-28)</label>
       <input id="day" type="number" name="day" min="1" max="28" value="{{ form.day }}" required></div>

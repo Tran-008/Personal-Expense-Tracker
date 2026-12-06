@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Personalise · Expense Tracker{% endblock %}
+{% block heading %}Personalise{% endblock %}
+{% block content %}
+<form method="post" action="{{ url_for('settings_save') }}" class="settings-form">
+  <section class="card">
+    <div class="sec-head"><h2>You</h2></div>
+    <label class="field" for="name" style="margin-top: 0">Your name (shown on Home)</label>
+    <input id="name" name="name" type="text" maxlength="20" value="{{ settings.name }}" placeholder="Optional" autocomplete="given-name">
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>Look</h2></div>
+    <div class="field-label">Theme</div>
+    <div class="chips" role="radiogroup" aria-label="Theme">
+      {% for t, label in [('auto', '🌗 Match phone'), ('light', '☀️ Light'), ('dark', '🌙 Dark')] %}
+      <input type="radio" name="theme" id="t-{{ t }}" value="{{ t }}" {{ 'checked' if settings.theme == t }}><label for="t-{{ t }}">{{ label }}</label>
+      {% endfor %}
+    </div>
+    <div class="field-label" style="margin-top: 18px">Accent colour</div>
+    <div class="chips" role="radiogroup" aria-label="Accent colour">
+      {% for name, hex in accents.items() %}
+      <input type="radio" name="accent" id="a-{{ name }}" value="{{ name }}" {{ 'checked' if settings.accent == name }}><label for="a-{{ name }}"><i class="sw" style="background: {{ hex }}"></i>{{ name|capitalize }}</label>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>Money</h2></div>
+    <div class="field-label">Currency</div>
+    <div class="chips" role="radiogroup" aria-label="Currency">
+      {% for sym, label in currencies.items() %}
+      <input type="radio" name="currency" id="c-{{ loop.index }}" value="{{ sym }}" {{ 'checked' if settings.currency == sym }}><label for="c-{{ loop.index }}">{{ label }}</label>
+      {% endfor %}
+    </div>
+    <label class="check"><input type="checkbox" name="decimals" value="1" {{ 'checked' if settings.decimals }}> Show paise / cents (₹12.50)</label>
+    <div class="field-label" style="margin-top: 18px">Warn me when a budget is this used</div>
+    <div class="chips" role="radiogroup" aria-label="Warning level">
+      {% for w in warn_choices %}
+      <input type="radio" name="warn_pct" id="w-{{ w }}" value="{{ w }}" {{ 'checked' if settings.warn_pct == w }}><label for="w-{{ w }}">{{ w }}%</label>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>Home screen</h2></div>
+    <div class="field-label">Recent expenses to show</div>
+    <div class="chips" role="radiogroup" aria-label="Recent rows">
+      {% for n in recent_choices %}
+      <input type="radio" name="recent" id="r-{{ n }}" value="{{ n }}" {{ 'checked' if settings.recent == n }}><label for="r-{{ n }}">{{ n }}</label>
+      {% endfor %}
+    </div>
+    <label class="check"><input type="checkbox" name="show_safe" value="1" {{ 'checked' if settings.show_safe }}> Safe-to-spend shortcut</label>
+    <label class="check"><input type="checkbox" name="show_streak" value="1" {{ 'checked' if settings.show_streak }}> No-spend streak</label>
+    <label class="check"><input type="checkbox" name="show_bills" value="1" {{ 'checked' if settings.show_bills }}> Upcoming bill reminders</label>
+    <label class="check"><input type="checkbox" name="show_top" value="1" {{ 'checked' if settings.show_top }}> Top category</label>
+  </section>
+
+  <div class="btns sticky-save">
+    <button class="btn primary" type="submit">Save preferences</button>
+    <button class="btn" type="submit" name="reset" value="1" formnovalidate>Reset to defaults</button>
+  </div>
+</form>
+{% endblock %}

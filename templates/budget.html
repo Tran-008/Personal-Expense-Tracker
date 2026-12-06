@@ -8,7 +8,7 @@
   <input type="hidden" name="m" value="{{ m }}">
 
   <section class="card">
-    <label class="field" for="total" style="margin-top: 0">Monthly budget (₹)</label>
+    <label class="field" for="total" style="margin-top: 0">Monthly budget ({{ settings.currency }})</label>
     <input id="total" type="number" name="total" min="0" step="1" inputmode="decimal" placeholder="e.g. 30000"
            value="{{ (s.budget|int if s.budget == s.budget|int else s.budget) if s.budget else '' }}">
     <p class="hint" style="margin-top: 8px">Applies to {{ month_label(m) }} and every month after, until you change it.</p>

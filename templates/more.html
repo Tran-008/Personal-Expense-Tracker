@@ -12,6 +12,11 @@
 {% endif %}
 
 <section class="card flush">
+  <a class="linkrow" href="{{ url_for('settings_page') }}"><span>🎨 Personalise <small class="muted">theme, colour, currency, home</small></span><span class="muted">›</span></a>
+  <a class="linkrow" href="{{ url_for('plan') }}"><span>💸 Plan <small class="muted">safe to spend, can I afford it?</small></span><span class="muted">›</span></a>
+</section>
+
+<section class="card flush">
   <div class="sec-head" style="padding-top: 14px"><h2>Optional features</h2></div>
   <div class="setting">
     <div><b>Income &amp; savings</b><p>Log income and see how much you saved each month.</p></div>
@@ -39,11 +44,11 @@
   <p class="hint" style="padding-bottom: 14px">{% if auth_on %}Your data is saved to your account, so it follows you to any device. A backup is still a good idea now and then.{% else %}Your data lives in this browser's private ID. Back up now and then, especially before clearing browser data.{% endif %}</p>
 </section>
 
-{% if apk_url %}
+{% if apk_url and not local_app %}
 <section class="card">
   <div class="sec-head"><h2>🤖 Android app</h2></div>
   <p class="hint" style="margin-bottom: 12px">A lightweight app that opens instantly and runs full screen.</p>
-  <a class="btn primary" href="{{ apk_url }}" rel="noopener">Download Android app (APK)</a>
+  <a class="btn primary" href="{{ url_for('download_android') }}" download>Download Android app (APK)</a>
   <p class="hint" style="margin-top: 10px">After downloading, open the file. If Android asks, allow your browser to install apps.</p>
 </section>
 {% endif %}
