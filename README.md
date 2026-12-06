@@ -5,9 +5,11 @@ computer or host it on Vercel, then add it to your phone's home screen so it ope
 app. It is written **entirely in Python** (Flask plus the standard library), with **no
 JavaScript** and no build step.
 
-| Home | Add | Desktop |
+| Home | Add | Sign in |
 |------|-----|---------|
-| ![Home](docs/screenshot-home.png) | ![Add expense](docs/screenshot-add.png) | ![Desktop](docs/screenshot-desktop.png) |
+| ![Home](docs/screenshot-home.png) | ![Add expense](docs/screenshot-add.png) | ![Sign in](docs/screenshot-signin.png) |
+
+![Desktop](docs/screenshot-desktop.png)
 
 ## Features
 
@@ -35,6 +37,7 @@ JavaScript** and no build step.
 
 **Everything else**
 - Mobile-first layout with a bottom tab bar (turns into a sidebar on big screens)
+- Soft, fully rounded design: floating pill tab bar, round buttons and fields, category emoji icons
 - Light and dark mode, Indian rupee formatting (₹12,34,567.50)
 - **Add to home screen** support (web app manifest and icons)
 - Export to CSV, full JSON backup, and import

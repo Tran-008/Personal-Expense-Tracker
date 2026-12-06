@@ -24,7 +24,7 @@
     {% for r in rows %}
     <div class="brow">
       <div class="head">
-        <span><span class="dot" style="--h: {{ hue(r.name) }}; display: inline-grid; width: 30px; height: 30px; border-radius: 9px; font-size: .85rem; vertical-align: middle; margin-right: 8px">{{ r.name[0]|upper }}</span><b>{{ r.name }}</b></span>
+        <span><span class="dot" style="--h: {{ hue(r.name) }}; display: inline-grid; width: 34px; height: 34px; font-size: 1rem; vertical-align: middle; margin-right: 10px">{{ cat_icon(r.name) }}</span><b>{{ r.name }}</b></span>
         <input type="hidden" name="cname" value="{{ r.name }}">
         <input type="number" name="camt" min="0" step="1" inputmode="decimal" placeholder="No limit" aria-label="Limit for {{ r.name }}"
                value="{{ (r.limit|int if r.limit == r.limit|int else r.limit) if r.limit else '' }}">

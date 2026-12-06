@@ -5,7 +5,7 @@
 <section class="card flush">
   {% for r in rules %}
   <div class="row">
-    <span class="dot" style="--h: {{ hue(r.category) }}">{{ r.category[0]|upper }}</span>
+    <span class="dot" style="--h: {{ hue(r.category) }}">{{ cat_icon(r.category) }}</span>
     <span class="t"><b>{{ r.name }}</b><small>{{ r.amount|inr }} · {{ r.category }} · day {{ r.day }} {% if not r.active %}<span class="tag paused">PAUSED</span>{% endif %}</small></span>
     <form method="post" action="{{ url_for('toggle_rule', rid=r.id) }}" style="margin: 0"><button class="btn small" type="submit">{{ 'Resume' if not r.active else 'Pause' }}</button></form>
     <form method="post" action="{{ url_for('delete_rule', rid=r.id) }}" style="margin: 0"><button class="btn small danger" type="submit" aria-label="Delete {{ r.name }}">✕</button></form>

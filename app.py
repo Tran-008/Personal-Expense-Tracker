@@ -102,6 +102,22 @@ def month_arg(key="m"):
     return m if L.valid_month(m) else cur_month()
 
 
+CAT_EMOJI = {"food": "🍔", "transport": "🚌", "shopping": "🛍️", "bills": "💡", "entertainment": "🎬",
+             "health": "💊", "education": "📚", "other": "✨", "rent": "🏠", "groceries": "🛒",
+             "travel": "✈️", "fuel": "⛽", "gym": "🏋️", "pets": "🐾", "loan": "🏦", "emi": "🏦",
+             "subscriptions": "🔁", "gifts": "🎁", "coffee": "☕", "medical": "💊", "savings": "💰",
+             "insurance": "🛡️", "phone": "📱", "internet": "🌐", "electricity": "💡", "dining": "🍽️"}
+
+
+def cat_emoji(name):
+    return CAT_EMOJI.get(name.lower(), "")
+
+
+def cat_icon(name):
+    return CAT_EMOJI.get(name.lower()) or name[:1].upper()
+
+
+app.jinja_env.globals.update(cat_icon=cat_icon, cat_emoji=cat_emoji)
 app.jinja_env.filters["inr"] = L.inr
 app.jinja_env.filters["inr0"] = L.inr0
 app.jinja_env.globals.update(hue=L.hue, month_label=L.month_label)

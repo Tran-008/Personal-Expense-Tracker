@@ -23,7 +23,7 @@
     <div class="chips" role="radiogroup" aria-label="Category">
       {% for c in cats %}
       <input type="radio" name="category" id="c{{ loop.index }}" value="{{ c }}" {{ 'checked' if form.category == c }}>
-      <label for="c{{ loop.index }}">{{ c }}</label>
+      <label for="c{{ loop.index }}">{{ cat_emoji(c) }} {{ c }}</label>
       {% endfor %}
     </div>
     <input type="text" name="new_category" maxlength="30" placeholder="Or type a new category" value="{{ form.new_category if form.new_category is defined else '' }}" style="margin-top: 10px" aria-label="New category">

@@ -1,87 +1,105 @@
 {% extends "base.html" %}
+{% from "_ui.html" import icon with context %}
 {% block title %}{{ {'login': 'Sign in', 'signup': 'Create account', 'forgot': 'Reset password', 'reset': 'New password', 'check': 'Check your email', 'confirm': 'Confirm', 'down': 'Try again'}[mode] }} · Expense Tracker{% endblock %}
 {% block content %}
-<div class="authwrap">
-  <div class="brand"><img src="{{ url_for('icon', name='192') }}" width="64" height="64" alt="" decoding="async"><h1>Expense Tracker</h1></div>
-
-  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
-
-  {% if mode == 'login' %}
-  <form class="card" method="post" action="{{ url_for('login') }}">
-    <h2>Sign in</h2>
-    <label class="field" for="email">Email</label>
-    <input id="email" type="email" name="email" value="{{ email }}" autocomplete="email" inputmode="email" autocapitalize="none" required autofocus>
-    <label class="field" for="password">Password</label>
-    <input id="password" type="password" name="password" autocomplete="current-password" required>
-    <div class="btns"><button class="btn primary" type="submit">Sign in</button></div>
-    <p class="authlinks"><a href="{{ url_for('forgot') }}">Forgot password?</a></p>
-  </form>
-  <p class="authswitch">New here? <a href="{{ url_for('signup') }}">Create an account</a></p>
-
-  {% elif mode == 'signup' %}
-  <form class="card" method="post" action="{{ url_for('signup') }}">
-    <h2>Create your account</h2>
-    <label class="field" for="email">Email</label>
-    <input id="email" type="email" name="email" value="{{ email }}" autocomplete="email" inputmode="email" autocapitalize="none" required autofocus>
-    <label class="field" for="password">Password (at least 8 characters)</label>
-    <input id="password" type="password" name="password" autocomplete="new-password" minlength="8" required>
-    <label class="field" for="password2">Repeat password</label>
-    <input id="password2" type="password" name="password2" autocomplete="new-password" minlength="8" required>
-    <div class="btns"><button class="btn primary" type="submit">Create account</button></div>
-    <p class="hint" style="margin-top: 12px">Your expenses stay private to your account.</p>
-  </form>
-  <p class="authswitch">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
-
-  {% elif mode == 'forgot' %}
-  <form class="card" method="post" action="{{ url_for('forgot') }}">
-    <h2>Reset your password</h2>
-    <p class="hint">Enter your email and we'll send you a link.</p>
-    <label class="field" for="email">Email</label>
-    <input id="email" type="email" name="email" value="{{ email }}" autocomplete="email" inputmode="email" autocapitalize="none" required autofocus>
-    <div class="btns"><button class="btn primary" type="submit">Send reset link</button></div>
-  </form>
-  <p class="authswitch"><a href="{{ url_for('login') }}">Back to sign in</a></p>
-
-  {% elif mode == 'reset' %}
-  <form class="card" method="post" action="{{ url_for('reset') }}">
-    <h2>Choose a new password</h2>
-    <label class="field" for="password">New password (at least 8 characters)</label>
-    <input id="password" type="password" name="password" autocomplete="new-password" minlength="8" required autofocus>
-    <label class="field" for="password2">Repeat new password</label>
-    <input id="password2" type="password" name="password2" autocomplete="new-password" minlength="8" required>
-    <div class="btns"><button class="btn primary" type="submit">Save password</button>
-      <a class="btn" href="{{ url_for('home') }}">Cancel</a></div>
-  </form>
-
-  {% elif mode == 'check' %}
-  <div class="card center">
-    <div class="bigicon">📧</div>
-    <h2>Check your email</h2>
-    {% if kind == 'signup' %}
-    <p class="hint">We sent a confirmation link to <b>{{ email }}</b>. Open it, then sign in.</p>
-    {% else %}
-    <p class="hint">If <b>{{ email }}</b> has an account, a reset link is on its way.</p>
+{% set hero = {
+  'login':   ['Welcome back', 'Pick up right where you left off.'],
+  'signup':  ['Create your account', 'Start tracking in under a minute.'],
+  'forgot':  ['Forgot your password?', "It happens. We'll email you a reset link."],
+  'reset':   ['Set a new password', "Choose something you'll remember."],
+  'check':   ['Check your email', 'Your link is on its way.'],
+  'confirm': ['Almost there', 'One tap to continue.'],
+  'down':    ['Hang on', "We couldn't reach the database."]}[mode] %}
+<div class="auth">
+  <header class="auth-hero">
+    <img src="{{ url_for('icon', name='192') }}" width="76" height="76" alt="Expense Tracker" decoding="async">
+    <h1>{{ hero[0] }}</h1>
+    <p>{{ hero[1] }}</p>
+    {% if mode in ('login', 'signup') %}
+    <div class="perks" aria-hidden="true"><span class="perk">🎯 Budgets</span><span class="perk">📊 Insights</span><span class="perk">🔒 Private</span></div>
     {% endif %}
-    <div class="btns"><a class="btn primary" href="{{ url_for('login') }}">Back to sign in</a></div>
-  </div>
+  </header>
 
-  {% elif mode == 'confirm' %}
-  <form class="card center" method="post" action="{{ url_for('confirm_post') }}">
-    <div class="bigicon">✅</div>
-    <h2>{{ 'Choose a new password' if kind == 'recovery' else 'Confirm your email' }}</h2>
-    <p class="hint">Tap the button to continue.</p>
-    <input type="hidden" name="type" value="{{ kind }}">
-    <input type="hidden" name="token_hash" value="{{ token_hash }}">
-    <div class="btns"><button class="btn primary" type="submit">Continue</button></div>
-  </form>
+  <div class="auth-body">
+    {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
 
-  {% else %}
-  <div class="card center">
-    <div class="bigicon">🔌</div>
-    <h2>Can't reach the database</h2>
-    <p class="hint">This is usually brief. Please try again in a moment.</p>
-    <div class="btns"><a class="btn primary" href="{{ url_for('home') }}">Try again</a></div>
+    {% if mode == 'login' %}
+    <form class="auth-card" method="post" action="{{ url_for('login') }}">
+      <h2>Sign in</h2>
+      <label class="field" for="email">Email</label>
+      <div class="fi"><input id="email" type="email" name="email" value="{{ email }}" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" required>{{ icon('mail') }}</div>
+      <label class="field" for="password">Password</label>
+      <div class="fi"><input id="password" type="password" name="password" placeholder="Your password" autocomplete="current-password" required>{{ icon('lock') }}</div>
+      <div class="btns"><button class="btn primary" type="submit">Sign in</button></div>
+      <p class="authlinks"><a href="{{ url_for('forgot') }}">Forgot password?</a></p>
+    </form>
+    <p class="authswitch">New here? <a href="{{ url_for('signup') }}">Create an account</a></p>
+
+    {% elif mode == 'signup' %}
+    <form class="auth-card" method="post" action="{{ url_for('signup') }}">
+      <h2>Create account</h2>
+      <p class="hint">Your expenses stay private to you.</p>
+      <label class="field" for="email">Email</label>
+      <div class="fi"><input id="email" type="email" name="email" value="{{ email }}" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" required>{{ icon('mail') }}</div>
+      <label class="field" for="password">Password (at least 8 characters)</label>
+      <div class="fi"><input id="password" type="password" name="password" placeholder="Choose a password" autocomplete="new-password" minlength="8" required>{{ icon('lock') }}</div>
+      <label class="field" for="password2">Repeat password</label>
+      <div class="fi"><input id="password2" type="password" name="password2" placeholder="Type it again" autocomplete="new-password" minlength="8" required>{{ icon('lock') }}</div>
+      <div class="btns"><button class="btn primary" type="submit">Create account</button></div>
+    </form>
+    <p class="authswitch">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+
+    {% elif mode == 'forgot' %}
+    <form class="auth-card" method="post" action="{{ url_for('forgot') }}">
+      <h2>Reset password</h2>
+      <p class="hint">Enter your email and we'll send you a link.</p>
+      <label class="field" for="email">Email</label>
+      <div class="fi"><input id="email" type="email" name="email" value="{{ email }}" placeholder="you@example.com" autocomplete="email" inputmode="email" autocapitalize="none" required>{{ icon('mail') }}</div>
+      <div class="btns"><button class="btn primary" type="submit">Send reset link</button></div>
+    </form>
+    <p class="authswitch"><a href="{{ url_for('login') }}">← Back to sign in</a></p>
+
+    {% elif mode == 'reset' %}
+    <form class="auth-card" method="post" action="{{ url_for('reset') }}">
+      <h2>New password</h2>
+      <label class="field" for="password">New password (at least 8 characters)</label>
+      <div class="fi"><input id="password" type="password" name="password" placeholder="New password" autocomplete="new-password" minlength="8" required>{{ icon('lock') }}</div>
+      <label class="field" for="password2">Repeat new password</label>
+      <div class="fi"><input id="password2" type="password" name="password2" placeholder="Type it again" autocomplete="new-password" minlength="8" required>{{ icon('lock') }}</div>
+      <div class="btns"><button class="btn primary" type="submit">Save password</button>
+        <a class="btn" href="{{ url_for('home') }}">Cancel</a></div>
+    </form>
+
+    {% elif mode == 'check' %}
+    <div class="auth-card center">
+      <div class="bigicon">📧</div>
+      <h2>Check your email</h2>
+      {% if kind == 'signup' %}
+      <p class="hint" style="margin-top: 8px">We sent a confirmation link to <b>{{ email }}</b>. Open it, then sign in.</p>
+      {% else %}
+      <p class="hint" style="margin-top: 8px">If <b>{{ email }}</b> has an account, a reset link is on its way.</p>
+      {% endif %}
+      <div class="btns"><a class="btn primary" href="{{ url_for('login') }}">Back to sign in</a></div>
+    </div>
+
+    {% elif mode == 'confirm' %}
+    <form class="auth-card center" method="post" action="{{ url_for('confirm_post') }}">
+      <div class="bigicon">✅</div>
+      <h2>{{ 'Choose a new password' if kind == 'recovery' else 'Confirm your email' }}</h2>
+      <p class="hint" style="margin-top: 8px">Tap the button to continue.</p>
+      <input type="hidden" name="type" value="{{ kind }}">
+      <input type="hidden" name="token_hash" value="{{ token_hash }}">
+      <div class="btns"><button class="btn primary" type="submit">Continue</button></div>
+    </form>
+
+    {% else %}
+    <div class="auth-card center">
+      <div class="bigicon">🔌</div>
+      <h2>Can't reach the database</h2>
+      <p class="hint" style="margin-top: 8px">This is usually brief. Please try again in a moment.</p>
+      <div class="btns"><a class="btn primary" href="{{ url_for('home') }}">Try again</a></div>
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 {% endblock %}
