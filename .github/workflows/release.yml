@@ -102,7 +102,8 @@ jobs:
           echo "Xcode project: $XPROJ"
           xcodebuild -project "$XPROJ" -scheme "Expenses" -configuration Release \
             -sdk iphoneos -derivedDataPath dd \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" \
+            EXPANDED_CODE_SIGN_IDENTITY="-" build
       - name: Package unsigned IPA
         working-directory: ios
         run: |
