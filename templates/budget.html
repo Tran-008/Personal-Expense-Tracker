@@ -9,9 +9,10 @@
 
   <section class="card">
     <label class="field" for="total" style="margin-top: 0">Monthly budget ({{ settings.currency }})</label>
-    <input id="total" type="number" name="total" min="0" step="1" inputmode="decimal" placeholder="e.g. 30000"
-           value="{{ (s.budget|int if s.budget == s.budget|int else s.budget) if s.budget else '' }}">
+    <input id="total" type="text" data-money name="total" inputmode="decimal" autocomplete="off" placeholder="e.g. 30000"
+           value="{{ (s.budget_base|int if s.budget_base == s.budget_base|int else s.budget_base) if s.budget_base else '' }}">
     <p class="hint" style="margin-top: 8px">Applies to {{ month_label(m) }} and every month after, until you change it.</p>
+    {% if s.carry %}<p class="calc-res ok">↻ {{ s.carry|inr0 }} unspent from earlier months is added, so you can spend <b>{{ s.budget|inr0 }}</b> this month.</p>{% endif %}
     {% if s.budget %}
     <div class="bar {{ s.status if s.status in ('warn', 'over') }}" style="height: 12px; margin-top: 14px"><i style="width: {{ [s.pct, 100]|min }}%"></i></div>
     <div class="bsmall"><span>Spent {{ s.spent|inr0 }}</span>
@@ -26,7 +27,7 @@
       <div class="head">
         <span><span class="dot" style="--h: {{ hue(r.name) }}; display: inline-grid; width: 34px; height: 34px; font-size: 1rem; vertical-align: middle; margin-right: 10px">{{ cat_icon(r.name) }}</span><b>{{ r.name }}</b></span>
         <input type="hidden" name="cname" value="{{ r.name }}">
-        <input type="number" name="camt" min="0" step="1" inputmode="decimal" placeholder="No limit" aria-label="Limit for {{ r.name }}"
+        <input type="text" data-money name="camt" inputmode="decimal" autocomplete="off" placeholder="No limit" aria-label="Limit for {{ r.name }}"
                value="{{ (r.limit|int if r.limit == r.limit|int else r.limit) if r.limit else '' }}">
       </div>
       {% if r.limit %}

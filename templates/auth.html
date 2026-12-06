@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_ui.html" import icon with context %}
-{% block title %}{{ {'login': 'Sign in', 'signup': 'Create account', 'forgot': 'Reset password', 'reset': 'New password', 'check': 'Check your email', 'confirm': 'Confirm', 'down': 'Try again'}[mode] }} · Expense Tracker{% endblock %}
+{% block title %}{{ {'login': 'Sign in', 'signup': 'Create account', 'forgot': 'Reset password', 'reset': 'New password', 'check': 'Check your email', 'confirm': 'Confirm', 'down': 'Try again'}[mode] }} · Expenses{% endblock %}
 {% block content %}
 {% set hero = {
   'login':   ['Welcome back', 'Pick up right where you left off.'],
@@ -12,7 +12,7 @@
   'down':    ['Hang on', "We couldn't reach the database."]}[mode] %}
 <div class="auth">
   <header class="auth-hero">
-    <img src="{{ url_for('icon', name='192') }}" width="76" height="76" alt="Expense Tracker" decoding="async">
+    <img src="{{ url_for('icon', name='192') }}" width="76" height="76" alt="Expenses" decoding="async">
     <h1>{{ hero[0] }}</h1>
     <p>{{ hero[1] }}</p>
     {% if mode in ('login', 'signup') %}

@@ -1,9 +1,9 @@
 {% from "_ui.html" import icon with context %}<!doctype html>
-<html lang="en"{% if theme_attr %} data-theme="{{ theme_attr }}"{% endif %}>
+<html lang="en" data-group="{{ money_group }}"{% if theme_attr %} data-theme="{{ theme_attr }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{% block title %}Expense Tracker{% endblock %}</title>
+<title>{% block title %}Expenses{% endblock %}</title>
 <meta name="description" content="Track daily spending and stay within your monthly budget.">
 <meta name="theme-color" content="{{ accent_hex }}">
 <link rel="manifest" href="{{ url_for('manifest') }}">
@@ -34,7 +34,7 @@
 <div class="main {{ 'bare' if bare }}">
   {% if not bare %}
   <header class="topbar">
-    <h1>{% block heading %}Expense Tracker{% endblock %}</h1>
+    <h1>{% block heading %}Expenses{% endblock %}</h1>
     <a class="iconbtn gear {{ 'on' if tab == 'more' }}" href="{{ url_for('more') }}" aria-label="More and settings">{{ icon('sliders') }}</a>
   </header>
   {% endif %}
@@ -60,5 +60,6 @@
 {% elif msg %}
 <div class="toast" role="status">{{ msg }}</div>
 {% endif %}
+<script src="{{ js_url }}" defer></script>
 </body>
 </html>

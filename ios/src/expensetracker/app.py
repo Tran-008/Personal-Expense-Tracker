@@ -29,8 +29,10 @@ class ExpenseTracker(toga.App):
         sys.path.insert(0, web_dir)
 
         def serve():
-            from werkzeug.serving import make_server
+            from werkzeug.serving import WSGIRequestHandler, make_server
             import app as web
+            WSGIRequestHandler.protocol_version = "HTTP/1.1"  # keep-alive: no new connection per tap
+            web.warm_templates()
             make_server("127.0.0.1", port, web.app, threaded=True).serve_forever()
 
         threading.Thread(target=serve, daemon=True).start()
@@ -47,4 +49,4 @@ class ExpenseTracker(toga.App):
 
 
 def main():
-    return ExpenseTracker("Expense Tracker", "app.expensetracker")
+    return ExpenseTracker("Expenses", "app.expensetracker")

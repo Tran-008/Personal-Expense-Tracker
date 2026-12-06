@@ -1,5 +1,5 @@
 """
-Pure logic for the Expense Tracker: validation, budgets, recurring expenses and
+Pure logic for the Expenses: validation, budgets, recurring expenses and
 monthly summaries. No Flask in here, so it is easy to test.
 """
 
@@ -114,8 +114,10 @@ def norm_category(raw, cats):
     return cat[0].upper() + cat[1:]
 
 
-def parse_expense(fields, cats):
-    """Returns (record, error_code). The record has no id yet."""
+def parse_expense(fields, cats, rates=None):
+    """Returns (record, error_code). The record has no id yet.
+    With `rates`, an expense typed in another currency is converted to your main currency
+    and remembers what you typed."""
     d = parse_date(fields.get("date", ""))
     if not d:
         return None, "bad_date"
@@ -126,7 +128,14 @@ def parse_expense(fields, cats):
     if not cat:
         return None, "bad_category"
     desc = str(fields.get("description", "")).strip()[:200]
-    return {"date": d, "amount": amount, "category": cat, "description": desc}, None
+    rec = {"date": d, "amount": amount, "category": cat, "description": desc}
+    cur = fields.get("cur", "")
+    if rates and cur in rates:
+        rec["orig"] = {"cur": cur, "amount": amount, "rate": rates[cur]}
+        rec["amount"] = round(amount * rates[cur], 2)
+        if rec["amount"] <= 0:
+            return None, "bad_amount"
+    return rec, None
 
 
 def parse_income(fields):
@@ -163,9 +172,21 @@ def parse_rule(fields, cats, default_month):
             "start": start, "active": True, "last": None}, None
 
 
+def good_date(s):
+    """Fast strict YYYY-MM-DD check (strptime is ~15x slower and this runs once per saved expense)."""
+    if not (isinstance(s, str) and len(s) == 10 and s[4] == "-" and s[7] == "-"):
+        return False
+    try:
+        date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
 def valid_record(e):
     try:
-        datetime.strptime(e["date"], DATE_FMT)
+        if not good_date(e["date"]):
+            raise ValueError
         return (isinstance(e["id"], int) and not isinstance(e["id"], bool)
                 and num(e["amount"]) > 0
                 and isinstance(e["category"], str) and bool(e["category"])
@@ -174,9 +195,23 @@ def valid_record(e):
         return False
 
 
+def clean_orig(e):
+    """Keep the "typed in another currency" note only if it is well formed."""
+    o = e.get("orig")
+    ok = (isinstance(o, dict) and o.get("cur") in CURRENCIES
+          and all(isinstance(o.get(k), (int, float)) and not isinstance(o.get(k), bool) and o[k] > 0
+                  and math.isfinite(o[k]) for k in ("amount", "rate")))
+    if ok:
+        e["orig"] = {"cur": o["cur"], "amount": float(o["amount"]), "rate": float(o["rate"])}
+    else:
+        e.pop("orig", None)
+    return e
+
+
 def valid_income(e):
     try:
-        datetime.strptime(e["date"], DATE_FMT)
+        if not good_date(e["date"]):
+            raise ValueError
         return (isinstance(e["id"], int) and not isinstance(e["id"], bool)
                 and num(e["amount"]) > 0 and isinstance(e.get("source", ""), str))
     except (KeyError, TypeError, ValueError):
@@ -238,15 +273,31 @@ SETTING_DEFAULTS = {
     "name": "", "theme": "auto", "accent": "indigo", "currency": "₹", "decimals": True,
     "warn_pct": 80, "recent": 6,
     "show_safe": True, "show_streak": True, "show_bills": True, "show_top": True,
+    "rollover": False, "rates": {},
 }
 THEMES = ("auto", "light", "dark")
 WARN_CHOICES = (60, 70, 80, 90)
 RECENT_CHOICES = (3, 6, 10)
-BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top")
+BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover")
 
 
 def clean_name(x):
     return " ".join(str(x or "").split())[:20]
+
+
+def clean_rates(raw, main):
+    """Manual exchange rates: {"$": 83.5} means 1 $ = 83.5 in your main currency."""
+    out = {}
+    if isinstance(raw, dict):
+        for sym, v in raw.items():
+            if sym in CURRENCIES and sym != main:
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(v) and 0 < v <= 1e7:
+                    out[sym] = round(v, 6)
+    return out
 
 
 def clean_settings(raw):
@@ -263,6 +314,7 @@ def clean_settings(raw):
         out["accent"] = raw["accent"]
     if raw.get("currency") in CURRENCIES:
         out["currency"] = raw["currency"]
+    out["rates"] = clean_rates(raw.get("rates"), out["currency"])
     for key, choices in (("warn_pct", WARN_CHOICES), ("recent", RECENT_CHOICES)):
         try:
             v = int(raw.get(key))
@@ -326,6 +378,96 @@ def apply_recurring(d, today):
         if r["category"] not in d["categories"]:
             d["categories"].append(r["category"])
     return changed
+
+
+def carry_in(d, m, limit=12):
+    """Unspent budget from earlier, finished months (only if "carry over" is on).
+    Each month's leftover is added to the next month's budget; overspending is not carried."""
+    months, x = [], month_shift(m, -1)
+    for _ in range(limit):
+        if effective_budget(d["budgets"], x)["total"] <= 0:
+            break
+        months.append(x)
+        x = month_shift(x, -1)
+    spent = monthly_totals(d["expenses"])
+    carry = 0.0
+    for mo in reversed(months):
+        carry = max(0.0, effective_budget(d["budgets"], mo)["total"] + carry - spent.get(mo, 0))
+    return round(carry, 2)
+
+
+def range_summary(d, start, end):
+    """Totals for any date range (start/end are date objects, inclusive)."""
+    a, b = start.strftime(DATE_FMT), end.strftime(DATE_FMT)
+    items = [e for e in d["expenses"] if a <= e["date"] <= b]
+    spent = round(sum(e["amount"] for e in items), 2)
+    by = {}
+    for e in items:
+        by[e["category"]] = by.get(e["category"], 0) + e["amount"]
+    cats = sorted(((c, round(v, 2)) for c, v in by.items()), key=lambda x: -x[1])
+    days = (end - start).days + 1
+    months, x = [], start.strftime("%Y-%m")
+    while x <= end.strftime("%Y-%m") and len(months) < 60:
+        months.append(x)
+        x = month_shift(x, 1)
+    totals = {mo: 0.0 for mo in months}
+    for e in items:
+        totals[e["date"][:7]] = totals.get(e["date"][:7], 0) + e["amount"]
+    peak = max(totals.values(), default=0) or 1
+    trend = [{"key": mo, "short": month_label(mo, short=True), "total": round(v, 2),
+              "height": max(3, round(v / peak * 100)) if v else 3} for mo, v in totals.items()]
+    return {"items": items, "spent": spent, "count": len(items), "cats": cats, "days": days,
+            "per_day": round(spent / days, 2) if days else 0, "top": cats[0] if cats else None,
+            "start": start, "end": end, "trend": trend}
+
+
+# ------------------------------------------------------------ categories
+def _bump(d, old, new):
+    for e in d["expenses"]:
+        if e["category"] == old:
+            e["category"] = new
+    for r in d["recurring"]:
+        if r["category"] == old:
+            r["category"] = new
+    if d.get("trash") and d["trash"]["expense"]["category"] == old:
+        d["trash"]["expense"]["category"] = new
+    for b in d["budgets"].values():
+        if old in b["categories"]:
+            v = b["categories"].pop(old)
+            if new:
+                b["categories"][new] = round(b["categories"].get(new, 0) + v, 2)
+
+
+def rename_category(d, old, new_raw):
+    """Rename (or merge into an existing category). Returns an error code or None."""
+    if old not in d["categories"]:
+        return "bad_category"
+    new = norm_category(new_raw, [c for c in d["categories"] if c != old])
+    if not new:
+        return "bad_category"
+    if new == old:
+        return None
+    d["cats_v2"] = True
+    if new in d["categories"]:  # merging into another category
+        d["categories"].remove(old)
+        _bump(d, old, new)
+    else:
+        d["categories"][d["categories"].index(old)] = new
+        _bump(d, old, new)
+    return None
+
+
+def delete_category(d, name):
+    """Delete a category; its expenses move to "Other" (or the first other category)."""
+    if name not in d["categories"] or len(d["categories"]) < 2:
+        return "last_category"
+    target = "Other" if "Other" in d["categories"] and name != "Other" else next(c for c in d["categories"] if c != name)
+    d["cats_v2"] = True
+    d["categories"].remove(name)
+    _bump(d, name, target)
+    for b in d["budgets"].values():
+        b["categories"].pop(name, None)
+    return None
 
 
 def next_due(rule, today):
@@ -395,11 +537,15 @@ def summarize(d, m, today):
     cats = sorted(((c, round(v, 2)) for c, v in by.items()), key=lambda x: -x[1])
 
     b = effective_budget(d["budgets"], m)
-    total = b["total"]
+    total = base_total = b["total"]
     cur = today.strftime("%Y-%m")
     dim = days_in_month(m)
+    carry = 0.0
+    if total and d["settings"].get("rollover") and m <= cur:
+        carry = carry_in(d, m)
+        total = round(total + carry, 2)
     s = {"month": m, "items": items, "spent": spent, "count": len(items), "cats": cats,
-         "budget": total, "cat_budgets": b["categories"], "is_current": m == cur,
+         "budget": total, "budget_base": base_total, "carry": carry, "cat_budgets": b["categories"], "is_current": m == cur,
          "status": status_for(spent, total, d["settings"].get("warn_pct", 80) / 100),
          "pct": round(spent / total * 100) if total else 0,
          "left": round(total - spent, 2) if total else None,
@@ -431,6 +577,7 @@ def summarize(d, m, today):
         allowance = max(before_today, 0) / s["days_left"]
         s["safe_today"] = round(allowance - s["today_spent"], 2)  # may go negative
         s["allowance"] = round(allowance, 2)
+        s["start_share"] = round(total / dim, 2)
 
     # per-category budget rows (only categories that have a limit)
     rows = []

@@ -1,5 +1,5 @@
 """
-Storage backends for the Expense Tracker web app (standard library only).
+Storage backends for the Expenses web app (standard library only).
 
 * FileStore      - one JSON file per visitor. Used when running on your own computer.
 * UpstashStore   - Upstash Redis over its REST API (permanent storage on Vercel,

@@ -35,7 +35,7 @@ jobs:
           c = app.app.test_client()
           assert c.get("/").status_code == 403
           assert c.get("/?t=t").status_code == 302
-          for path in ("/", "/expenses", "/budget", "/insights", "/more", "/add"):
+          for path in ("/", "/expenses", "/budget", "/insights", "/insights?r=3m", "/plan", "/categories", "/settings", "/more", "/add"):
               assert c.get(path).status_code == 200, path
           print("ok")
           PY
@@ -72,7 +72,7 @@ jobs:
       - name: Rename
         run: |
           mkdir out
-          cp android/app/build/outputs/apk/release/*.apk out/ExpenseTracker.apk
+          cp android/app/build/outputs/apk/release/*.apk out/Expenses.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: out/*.apk }
 
@@ -94,7 +94,7 @@ jobs:
         run: |
           XPROJ=$(find build -maxdepth 4 -name "*.xcodeproj" | head -1)
           echo "Xcode project: $XPROJ"
-          xcodebuild -project "$XPROJ" -scheme "Expense Tracker" -configuration Release \
+          xcodebuild -project "$XPROJ" -scheme "Expenses" -configuration Release \
             -sdk iphoneos -derivedDataPath dd \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Package unsigned IPA
@@ -102,7 +102,7 @@ jobs:
         run: |
           APP=$(find dd/Build/Products -maxdepth 2 -name "*.app" | head -1)
           mkdir -p Payload ../out && cp -R "$APP" Payload/
-          zip -qr ../out/ExpenseTracker-unsigned.ipa Payload
+          zip -qr ../out/Expenses-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: ipa, path: out/*.ipa }
 
@@ -117,7 +117,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.version && format('v{0}', github.event.inputs.version) || github.ref_name }}
-          name: Expense Tracker ${{ env.VERSION }}
+          name: Expenses ${{ env.VERSION }}
           files: out/*
           generate_release_notes: true
           body: |

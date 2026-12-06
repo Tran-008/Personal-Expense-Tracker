@@ -2,16 +2,16 @@
 requires = ["briefcase"]
 
 [tool.briefcase]
-project_name = "Expense Tracker"
+project_name = "Expenses"
 bundle = "app.expensetracker"
 version = "1.0.0"
 url = "https://example.com/expensetracker"
-author = "Expense Tracker"
+author = "Expenses"
 author_email = "nobody@example.com"
 license.file = "LICENSE"
 
 [tool.briefcase.app.expensetracker]
-formal_name = "Expense Tracker"
+formal_name = "Expenses"
 description = "Private, offline expense tracker"
 sources = ["src/expensetracker"]
 requires = ["flask>=3.0"]

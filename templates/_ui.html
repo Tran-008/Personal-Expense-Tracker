@@ -30,7 +30,7 @@
 <a class="row" href="{{ url_for('edit_form', eid=e.id) }}">
   <span class="dot" style="--h: {{ hue(e.category) }}">{{ cat_icon(e.category) }}</span>
   <span class="t"><b>{{ e.description or e.category }}</b>
-    <small>{{ e.category }}{% if e.rid %} · ↻ Monthly{% endif %}</small></span>
+    <small>{{ e.category }}{% if e.rid %} · ↻ Monthly{% endif %}{% if e.orig %} · {{ e.orig.cur }}{{ '{:,.2f}'.format(e.orig.amount) }}{% endif %}</small></span>
   <span class="amt">{{ e.amount|inr }}</span>
 </a>
 {%- endmacro %}

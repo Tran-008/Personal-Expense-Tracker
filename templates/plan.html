@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Plan · Expense Tracker{% endblock %}
+{% block title %}Plan · Expenses{% endblock %}
 {% block heading %}Plan{% endblock %}
 {% block content %}
 {% if s.safe_today is not none %}
@@ -8,6 +8,9 @@
   <div class="safe-amt {{ 'neg' if s.safe_today < 0 }}">{{ [s.safe_today, 0]|max|inr0 }}</div>
   <p class="hint">{% if s.safe_today < 0 %}You're {{ (-s.safe_today)|inr0 }} past today's share. Spend a little less tomorrow to catch up.{% else %}Today's share is {{ s.allowance|inr0 }}{% if s.today_spent %}, and you've spent {{ s.today_spent|inr0 }} so far{% endif %}.{% endif %}
   {% if s.committed %} {{ s.committed|inr0 }} is held back for bills still to come this month.{% endif %}</p>
+  {% if s.start_share is defined and (s.allowance - s.start_share)|abs >= 1 %}
+  <p class="calc-res ok" style="margin-top: 0">{% if s.allowance > s.start_share %}↻ Days you spent less carried forward: your daily share rose from {{ s.start_share|inr0 }} to {{ s.allowance|inr0 }}.{% else %}Spending so far has lowered your daily share from {{ s.start_share|inr0 }} to {{ s.allowance|inr0 }}.{% endif %}</p>
+  {% endif %}
   <div class="triple plan3">
     <div class="card"><div class="k">Days left</div><div class="v">{{ s.days_left }}</div></div>
     <div class="card"><div class="k">Left to spend</div><div class="v">{{ s.room|inr0 }}</div></div>
@@ -19,7 +22,7 @@
   <div class="sec-head"><h2>Can I afford it?</h2></div>
   <p class="hint">Type an amount to see what it does to the rest of your month.</p>
   <div class="calc-row">
-    <input id="amt" name="amt" type="text" inputmode="decimal" placeholder="e.g. 1500" value="{{ raw }}" autocomplete="off" aria-label="Amount to check">
+    <input id="amt" name="amt" type="text" data-money inputmode="decimal" placeholder="e.g. 1500" value="{{ raw }}" autocomplete="off" aria-label="Amount to check">
     <button class="btn primary" type="submit">Check</button>
   </div>
   {% if bad %}<p class="calc-res bad">Enter an amount greater than 0.</p>

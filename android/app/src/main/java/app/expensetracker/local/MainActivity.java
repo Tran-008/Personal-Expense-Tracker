@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
         web.setBackgroundColor(Color.TRANSPARENT);
         setContentView(web);
         WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(false);          // the app needs no JavaScript
+        s.setJavaScriptEnabled(true);           // only our own tiny money.js runs (CSP allows scripts from this app only; no other site can load)
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setDomStorageEnabled(false);

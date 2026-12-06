@@ -11,8 +11,13 @@
 
 <form class="card" method="post" action="{{ url_for('add_income') if kind == 'income' else (url_for('edit', eid=editing.id) if editing else url_for('add')) }}">
   <div class="amount-box">
-    <span aria-hidden="true">{{ settings.currency }}</span>
-    <input id="amount" name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount">
+    {% if settings.rates and kind != 'income' %}
+    <select name="cur" class="cur-pick" aria-label="Currency">
+      <option value="">{{ settings.currency }}</option>
+      {% for sym in settings.rates %}<option value="{{ sym }}" {{ 'selected' if form.cur == sym }}>{{ sym }}</option>{% endfor %}
+    </select>
+    {% else %}<span aria-hidden="true">{{ settings.currency }}</span>{% endif %}
+    <input id="amount" name="amount" type="text" data-money inputmode="decimal" autocomplete="off" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount">
   </div>
 
   {% if kind == 'income' %}
@@ -26,6 +31,7 @@
       <label for="c{{ loop.index }}">{{ cat_emoji(c) }} {{ c }}</label>
       {% endfor %}
     </div>
+    <p class="hint" style="margin-top: 8px"><a href="{{ url_for('categories') }}">Rename or delete categories</a></p>
     <input type="text" name="new_category" maxlength="30" placeholder="Or type a new category" value="{{ form.new_category if form.new_category is defined else '' }}" style="margin-top: 10px" aria-label="New category">
   {% endif %}
 

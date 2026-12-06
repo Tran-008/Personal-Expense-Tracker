@@ -1,5 +1,5 @@
 """
-Expense Tracker - web app (Python + Flask, no JavaScript)
+Expenses - web app (Python + Flask; one tiny script just for comma-formatting amounts)
 
 Screens:  Home, Expenses, Add, Budget, Insights, More (+ optional Income and
 Recurring screens that you switch on under More).
@@ -15,7 +15,7 @@ import json
 import os
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from jinja2 import pass_context
 from flask import (Flask, Response, abort, g, jsonify, redirect, render_template,
@@ -32,6 +32,9 @@ COOKIE = "uid"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = False
+app.jinja_env.auto_reload = False  # templates never change while running: skip the file checks
+app.json.sort_keys = False
 app.config["MAX_CONTENT_LENGTH"] = 1_000_000  # 1 MB upload limit
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 # LOCAL_APP: running inside the Android app. Everything stays on the phone: no accounts, no
@@ -51,13 +54,16 @@ else:
 AUTH_ON = isinstance(store, SupabaseStore)
 SESSION_COOKIES = ("sb_at", "sb_rt")
 PUBLIC_PAGES = {"login", "signup", "forgot", "confirm", "confirm_post"}
-OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "assetlinks", "download_android"}  # "Add to home screen" files need no sign-in
+OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "js", "assetlinks", "download_android"}  # "Add to home screen" files need no sign-in
 
 # The stylesheet is a separate, permanently cacheable file (its name changes whenever the
 # CSS changes), so after the first page every other page only has to send HTML.
 with open(os.path.join(HERE, "templates", "style.css"), encoding="utf-8") as _f:
     CSS_TEXT = _f.read()
 CSS_URL = "/s/" + hashlib.sha1(CSS_TEXT.encode("utf-8")).hexdigest()[:10] + ".css"
+with open(os.path.join(HERE, "templates", "money.js"), encoding="utf-8") as _f:
+    JS_TEXT = _f.read()
+JS_URL = "/s/" + hashlib.sha1(JS_TEXT.encode("utf-8")).hexdigest()[:10] + ".js"
 
 # Optional Android app (see README): a link to the APK, and the Digital Asset Links
 # details that let an APK built from this website open it full screen without a browser bar.
@@ -98,6 +104,10 @@ MESSAGES = {
     "signed_out": "Signed out",
     "pwchanged": "Password updated",
     "prefs": "Preferences saved",
+    "cat_renamed": "Category updated",
+    "cat_deleted": "Category deleted. Its expenses moved to another category",
+    "bad_category": "Enter a category name",
+    "last_category": "You need at least one category",
 }
 ERRORS = {
     "bad_date": "Enter a valid date.",
@@ -181,7 +191,7 @@ def identify_visitor():
     g.new_uid = False
     if LOCAL_APP:
         g.uid = LOCAL_UID
-        if request.endpoint in ("manifest", "icon", "apple_icon", "css"):
+        if request.endpoint in ("manifest", "icon", "apple_icon", "css", "js"):
             return None
         if not (LOCAL_TOKEN and secrets.compare_digest(request.cookies.get("lt", ""), LOCAL_TOKEN)):
             t = request.args.get("t", "")
@@ -235,7 +245,7 @@ def finish(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = (
-        "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; "
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; "
         "manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     # "private, no-cache" keeps data out of shared caches but still lets the browser's
     # back/forward cache work, so going back on iPhone is instant ("no-store" breaks that).
@@ -251,7 +261,8 @@ def as_list(x):
 
 def load():
     raw = store.load(g.uid, token=g.token)
-    cats = list(L.DEFAULT_CATEGORIES)
+    cats_v2 = bool(raw.get("cats_v2"))  # once you rename/delete, your list is the whole list
+    cats = [] if cats_v2 else list(L.DEFAULT_CATEGORIES)
     for c in as_list(raw.get("categories")):
         if isinstance(c, str) and c.strip() and c not in cats:
             cats.append(c[:30])
@@ -260,9 +271,16 @@ def load():
     if not (isinstance(trash, dict) and isinstance(trash.get("expense"), dict)
             and L.valid_record(trash["expense"]) and isinstance(trash.get("at"), (int, float))):
         trash = None
+    expenses = [L.clean_orig(e) for e in as_list(raw.get("expenses")) if isinstance(e, dict) and L.valid_record(e)]
+    for e in expenses:
+        if e["category"] not in cats:
+            cats.append(e["category"])
+    if not cats:
+        cats = list(L.DEFAULT_CATEGORIES)
     return {
-        "expenses": [e for e in as_list(raw.get("expenses")) if isinstance(e, dict) and L.valid_record(e)],
+        "expenses": expenses,
         "categories": cats,
+        "cats_v2": cats_v2,
         "budgets": L.clean_budgets(raw.get("budgets")),
         "settings": L.clean_settings(s),
         "income": [e for e in as_list(raw.get("income")) if isinstance(e, dict) and L.valid_income(e)],
@@ -306,7 +324,7 @@ def common():
             "accent_hex": L.ACCENTS["indigo"],
             "persistent": store.persistent, "msg": MESSAGES.get(request.args.get("msg", "")),
             "today_iso": today().isoformat(), "cur_month": cur_month(),
-            "auth_on": AUTH_ON, "css_url": CSS_URL, "apk_url": APK_URL, "local_app": LOCAL_APP,
+            "auth_on": AUTH_ON, "css_url": CSS_URL, "js_url": JS_URL, "money_group": "in", "apk_url": APK_URL, "local_app": LOCAL_APP,
             "is_android": "android" in request.headers.get("User-Agent", "").lower(),
             "user_email": (g.get("user") or {}).get("email", "")}
     if AUTH_ON and not g.get("user"):
@@ -324,6 +342,7 @@ def common():
     base["settings"] = st
     base["theme_css"] = L.accent_css(st["accent"])
     base["theme_attr"] = st["theme"] if st["theme"] != "auto" else ""
+    base["money_group"] = "in" if st["currency"] == "₹" else "intl"
     base["accent_hex"] = L.ACCENTS[st["accent"]]
     return base
 
@@ -400,7 +419,8 @@ def settings_save():
     else:
         raw = {k: d["settings"][k] for k in ("income", "recurring")}  # feature switches live on More
         raw.update({k: f.get(k) for k in ("name", "theme", "accent", "currency", "warn_pct", "recent")})
-        for k in ("decimals", "show_safe", "show_streak", "show_bills", "show_top"):
+        raw["rates"] = {sym: str(f.get("rate_" + sym, "")).replace(",", "") for sym in L.CURRENCIES}
+        for k in ("decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover"):
             raw[k] = f.get(k) == "1"
         d["settings"] = L.clean_settings(raw)
     if not try_save():
@@ -424,9 +444,39 @@ def expenses():
                 used_cats=sorted({e["category"] for e in d["expenses"]}))
 
 
+RANGES = {"3m": ("3 months", 3), "6m": ("6 months", 6), "1y": ("1 year", 12)}
+
+
+def range_arg(d):
+    """?r=3m|6m|1y|custom (&from=&to=). Returns (key, start, end) or None for the normal month view."""
+    key = request.args.get("r", "")
+    t = today()
+    if key in RANGES:
+        start = date(t.year, t.month, 1)
+        for _ in range(RANGES[key][1] - 1):
+            start = (start - timedelta(days=1)).replace(day=1)
+        return key, start, t
+    if key == "custom":
+        a_, b_ = L.parse_date(request.args.get("from", "")), L.parse_date(request.args.get("to", ""))
+        a_ = datetime.strptime(a_, L.DATE_FMT).date() if a_ else None
+        b_ = datetime.strptime(b_, L.DATE_FMT).date() if b_ else None
+        if a_ and b_ and a_ <= b_ and (b_ - a_).days <= 3660:
+            return key, a_, b_
+        return key, None, None  # asked for custom but dates are missing or wrong
+    return None
+
+
 @app.get("/insights")
 def insights():
     d, m = D(), month_arg()
+    rng = range_arg(d)
+    if rng:
+        key, start, end = rng
+        v = L.range_summary(d, start, end) if start else None
+        return page("insights.html", "insights", rng=key, v=v, ranges=RANGES,
+                    from_=request.args.get("from", ""), to_=request.args.get("to", ""),
+                    pie=L.pie_slices(v["cats"], v["spent"]) if v else [],
+                    chues=L.chart_hues(v["cats"]) if v else {}, m=m)
     s = L.summarize(d, m, today())
     prev = L.summarize(d, L.month_shift(m, -1), today())
     change = None
@@ -443,13 +493,46 @@ def insights():
     if d["settings"]["income"]:
         savings = [L.summarize(d, x, today()) for x in months[-6:]]
         savings = [r for r in savings if r["income"] or r["spent"]]
-    return page("insights.html", "insights", m=m, s=s, prev=prev, change=change,
-                trend=trend, biggest=biggest, savings=savings, pie=L.pie_slices(s["cats"], s["spent"]), chues=L.chart_hues(s["cats"]))
+    return page("insights.html", "insights", rng=None, v=s, ranges=RANGES, m=m, s=s, prev=prev, change=change,
+                trend=trend, biggest=biggest, savings=savings, pie=L.pie_slices(s["cats"], s["spent"]),
+                chues=L.chart_hues(s["cats"]))
 
 
 @app.get("/more")
 def more():
     return page("more.html", "more")
+
+
+# ------------------------------------------------------- categories
+@app.get("/categories")
+def categories():
+    d = D()
+    by = {}
+    for e in d["expenses"]:
+        c = by.setdefault(e["category"], [0, 0.0])
+        c[0] += 1
+        c[1] += e["amount"]
+    rows = [{"name": c, "count": by.get(c, [0, 0])[0], "total": round(by.get(c, [0, 0.0])[1], 2)}
+            for c in category_order(d)]
+    return page("categories.html", "more", rows=rows)
+
+
+@app.post("/categories/rename")
+def category_rename():
+    d = D()
+    err = L.rename_category(d, request.form.get("old", ""), request.form.get("new", ""))
+    if err:
+        return redirect(url_for("categories", msg="bad_category"))
+    return redirect(url_for("categories", msg="cat_renamed") if try_save() else url_for("categories", msg="save_failed"))
+
+
+@app.post("/categories/delete")
+def category_delete():
+    d = D()
+    err = L.delete_category(d, request.form.get("name", ""))
+    if err:
+        return redirect(url_for("categories", msg="last_category"))
+    return redirect(url_for("categories", msg="cat_deleted") if try_save() else url_for("categories", msg="save_failed"))
 
 
 # --------------------------------------------------------- add / edit
@@ -472,7 +555,7 @@ def add_form():
 @app.post("/add")
 def add():
     d = D()
-    rec, err = L.parse_expense(request.form, d["categories"])
+    rec, err = L.parse_expense(request.form, d["categories"], d["settings"]["rates"])
     if not err and len(d["expenses"]) >= MAX_EXPENSES:
         err = "too_many"
     if err:
@@ -500,7 +583,11 @@ def edit_form(eid):
     rec = find(d["expenses"], eid)
     if rec is None:
         return redirect(url_for("expenses"))
-    return page("add.html", "expenses", kind="expense", form=rec, editing=rec,
+    form = dict(rec)
+    o = rec.get("orig")
+    if o and o["cur"] in d["settings"]["rates"]:  # show what you originally typed
+        form["amount"], form["cur"] = o["amount"], o["cur"]
+    return page("add.html", "expenses", kind="expense", form=form, editing=rec,
                 cats=category_order(d), error=None)
 
 
@@ -510,7 +597,12 @@ def edit(eid):
     target = find(d["expenses"], eid)
     if target is None:
         return redirect(url_for("expenses"))
-    rec, err = L.parse_expense(request.form, d["categories"])
+    rec, err = L.parse_expense(request.form, d["categories"], d["settings"]["rates"])
+    if not err:
+        old = target.get("orig")
+        if old and "orig" in rec and rec["orig"]["cur"] == old["cur"] and rec["orig"]["amount"] == old["amount"]:
+            rec["orig"], rec["amount"] = old, round(old["amount"] * old["rate"], 2)  # keep the rate it was saved with
+        target.pop("orig", None)
     if err:
         return page("add.html", "expenses", status=400, kind="expense", form=request.form,
                     editing=target, cats=category_order(d), error=ERRORS[err])
@@ -868,7 +960,7 @@ def export_csv():
 @app.get("/export.json")
 def export_json():
     d = D()
-    keep = {k: d[k] for k in ("expenses", "categories", "budgets", "settings", "income", "recurring")}
+    keep = {k: d[k] for k in ("expenses", "categories", "cats_v2", "budgets", "settings", "income", "recurring")}
     return Response(json.dumps(keep, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=expenses.json"})
 
@@ -896,6 +988,8 @@ def import_json():
         if not isinstance(r, dict) or len(d["expenses"]) >= MAX_EXPENSES:
             continue
         rec, err = L.parse_expense(r, d["categories"])
+        if rec and L.clean_orig(r).get("orig"):
+            rec["orig"] = L.clean_orig(r)["orig"]
         key = (rec["date"], rec["amount"], rec["category"], rec["description"]) if rec else None
         if err or key in seen:  # importing the same backup twice adds nothing
             continue
@@ -942,7 +1036,7 @@ def import_json():
 @app.get("/manifest.webmanifest")
 def manifest():
     resp = jsonify({
-        "name": "Expense Tracker", "short_name": "Expenses",
+        "name": "Expenses", "short_name": "Expenses",
         "description": "Track daily spending and stay within your monthly budget.",
         "id": "/", "lang": "en-IN", "categories": ["finance", "productivity"],
         "start_url": "/", "scope": "/", "display": "standalone",
@@ -973,6 +1067,13 @@ def icon(name):
 @app.get("/s/<version>.css")
 def css(version):
     resp = Response(CSS_TEXT, mimetype="text/css")
+    resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return resp
+
+
+@app.get("/s/<version>.js")
+def js(version):
+    resp = Response(JS_TEXT, mimetype="text/javascript")
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
     return resp
 
@@ -1016,3 +1117,9 @@ def not_found(_e):
 
 if __name__ == "__main__":
     app.run(debug=False, port=int(os.environ.get("PORT", "5000")))
+
+
+def warm_templates():
+    """Compile every template up front (the on-phone apps call this once, so no tap pays for it)."""
+    for name in app.jinja_env.list_templates(extensions=["html"]):
+        app.jinja_env.get_template(name)

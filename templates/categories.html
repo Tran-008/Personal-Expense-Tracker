@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon with context %}
+{% block title %}Categories · Expenses{% endblock %}
+{% block heading %}Categories{% endblock %}
+{% block content %}
+<p class="hint" style="margin: 0 4px 12px">Tap a category to rename it or delete it. Renaming to an existing name merges the two.</p>
+<section class="card flush cats">
+  {% for r in rows %}
+  <details class="catrow">
+    <summary>
+      <span class="dot" style="--h: {{ hue(r.name) }}">{{ cat_icon(r.name) }}</span>
+      <span class="t"><b>{{ r.name }}</b><small>{{ r.count }} expense{{ '' if r.count == 1 else 's' }}{% if r.total %} · {{ r.total|inr0 }}{% endif %}</small></span>
+      <span class="muted chev">›</span>
+    </summary>
+    <div class="catedit">
+      <form method="post" action="{{ url_for('category_rename') }}" class="calc-row">
+        <input type="hidden" name="old" value="{{ r.name }}">
+        <input type="text" name="new" maxlength="30" value="{{ r.name }}" aria-label="New name for {{ r.name }}" required>
+        <button class="btn primary" type="submit">Rename</button>
+      </form>
+      {% if rows|length > 1 %}
+      <form method="post" action="{{ url_for('category_delete') }}">
+        <input type="hidden" name="name" value="{{ r.name }}">
+        <button class="btn danger" type="submit">Delete{% if r.count %} · moves {{ r.count }} to {{ 'Other' if r.name != 'Other' and 'Other' in rows|map(attribute='name') else 'another category' }}{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</section>
+<div class="btns"><a class="btn" href="{{ url_for('more') }}">Done</a></div>
+{% endblock %}

@@ -1,30 +1,39 @@
-"""Draws the app icons (run once: python tools/make_icons.py). Needs Pillow."""
+"""Builds every app icon from assets/logo-source.jpg:  python tools/make_icons.py  (needs Pillow + numpy)."""
 import os
+
+import numpy as np
 from PIL import Image, ImageDraw
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
-INDIGO, WHITE = (79, 70, 229), (255, 255, 255)
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "assets")
+SRC = Image.open(os.path.join(OUT, "logo-source.jpg")).convert("RGB")
 
 
-def draw(size, rounded=True):
-    s = size * 4  # draw big, then shrink for smooth edges
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.22) if rounded else 0, fill=INDIGO)
-    # three rising bars + a coin: simple "spending chart" mark
-    bw, gap, base = s * 0.15, s * 0.07, s * 0.74
-    x0 = s * 0.5 - (3 * bw + 2 * gap) / 2
-    for i, h in enumerate((0.20, 0.34, 0.48)):
-        x = x0 + i * (bw + gap)
-        d.rounded_rectangle([x, base - s * h, x + bw, base], radius=int(bw * 0.3), fill=WHITE)
-    r = s * 0.075
-    cx, cy = s * 0.5 + (3 * bw + 2 * gap) / 2 - r * 0.2, s * 0.2
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(253, 224, 71))
-    return img.resize((size, size), Image.LANCZOS)
+def square(size):
+    return SRC.resize((size, size), Image.LANCZOS)
 
 
-os.makedirs(OUT, exist_ok=True)
-for size in (180, 192, 512):
-    draw(size).save(os.path.join(OUT, f"icon-{size}.png"))
-draw(512, rounded=False).save(os.path.join(OUT, "icon-maskable-512.png"))
+def rounded(size, radius=0.225):
+    big = square(size * 2).convert("RGBA")
+    mask = Image.new("L", big.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, big.width - 1, big.height - 1],
+                                           radius=int(big.width * radius), fill=255)
+    big.putalpha(mask)
+    return big.resize((size, size), Image.LANCZOS)
+
+
+def maskable(size, scale=0.72):
+    """Artwork shrunk into the safe zone; the background is extended from the image's own edges."""
+    inner = int(size * scale)
+    pad = (size - inner) // 2
+    arr = np.asarray(square(inner))
+    arr = np.pad(arr, ((pad, size - inner - pad), (pad, size - inner - pad), (0, 0)), mode="edge")
+    return Image.fromarray(arr)
+
+
+square(180).save(os.path.join(OUT, "icon-180.png"))
+rounded(192).save(os.path.join(OUT, "icon-192.png"))
+rounded(512).save(os.path.join(OUT, "icon-512.png"))
+maskable(512).save(os.path.join(OUT, "icon-maskable-512.png"))
+square(1024).save(os.path.join(OUT, "icon-1024-square.png"))
 print("icons written to", os.path.abspath(OUT))

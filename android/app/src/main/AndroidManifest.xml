@@ -3,7 +3,7 @@
     <!-- Needed only to talk to the app's own server on this phone (127.0.0.1). No data leaves the device. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="Expense Tracker"
+        android:label="Expenses"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
         android:usesCleartextTraffic="true"

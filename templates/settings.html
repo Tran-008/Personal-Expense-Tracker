@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Personalise · Expense Tracker{% endblock %}
+{% block title %}Personalise · Expenses{% endblock %}
 {% block heading %}Personalise{% endblock %}
 {% block content %}
 <form method="post" action="{{ url_for('settings_save') }}" class="settings-form">
@@ -38,6 +38,20 @@
     <div class="chips" role="radiogroup" aria-label="Warning level">
       {% for w in warn_choices %}
       <input type="radio" name="warn_pct" id="w-{{ w }}" value="{{ w }}" {{ 'checked' if settings.warn_pct == w }}><label for="w-{{ w }}">{{ w }}%</label>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="sec-head"><h2>Budget</h2></div>
+    <label class="check" style="margin-top: 0"><input type="checkbox" name="rollover" value="1" {{ 'checked' if settings.rollover }}> Carry unspent budget into next month</label>
+    <p class="hint" style="margin-top: 6px">Whatever you don't spend this month is added to next month's budget. Overspending is not carried.</p>
+    <div class="field-label" style="margin-top: 18px">Other currencies</div>
+    <p class="hint" style="margin: 0 0 10px">Spend abroad or online in another currency? Set a rate (1 unit = how many {{ settings.currency }}) and a picker appears when you add an expense. Leave blank to turn off.</p>
+    <div class="rates">
+      {% for sym, label in currencies.items() if sym != settings.currency %}
+      <label for="rate-{{ loop.index }}"><b>1 {{ sym }}</b> =</label>
+      <div class="fi" style="margin: 0"><input id="rate-{{ loop.index }}" name="rate_{{ sym }}" type="text" inputmode="decimal" autocomplete="off" placeholder="rate in {{ settings.currency }}" value="{{ settings.rates.get(sym, '') }}"></div>
       {% endfor %}
     </div>
   </section>

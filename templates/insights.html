@@ -2,12 +2,40 @@
 {% from "_ui.html" import month_nav, expense_row with context %}
 {% block heading %}Insights{% endblock %}
 {% block content %}
-{{ month_nav(m, prev_url, next_url, cur_month) }}
+<nav class="seg5" aria-label="Time range">
+  <a class="{{ 'on' if not rng }}" href="{{ url_for('insights') }}">Month</a>
+  {% for k, (label, n) in ranges.items() %}<a class="{{ 'on' if rng == k }}" href="{{ url_for('insights', r=k) }}">{{ label|replace(' months', 'M')|replace(' year', 'Y') }}</a>{% endfor %}
+  <a class="{{ 'on' if rng == 'custom' }}" href="{{ url_for('insights', r='custom', **({'from': from_, 'to': to_} if rng == 'custom' else {})) }}">Custom</a>
+</nav>
 
-{% if not s.count %}
-<section class="card"><div class="empty"><span class="big">📊</span>Nothing to analyse in {{ month_label(m) }} yet.</div></section>
+{% if rng == 'custom' %}
+<form class="card range-form" method="get" action="{{ url_for('insights') }}">
+  <input type="hidden" name="r" value="custom">
+  <div class="two">
+    <div><label class="field" for="from" style="margin-top: 0">From</label><input id="from" type="date" name="from" value="{{ from_ }}" required></div>
+    <div><label class="field" for="to" style="margin-top: 0">To</label><input id="to" type="date" name="to" value="{{ to_ }}" required></div>
+  </div>
+  <div class="btns"><button class="btn primary" type="submit">Show</button></div>
+  {% if not v and (from_ or to_) %}<p class="calc-res bad">Pick two valid dates, with "From" on or before "To".</p>{% endif %}
+</form>
+{% endif %}
+
+{% if rng %}
+  {% if v %}
+  <p class="range-title">{{ v.start.strftime('%d %b %Y') }} to {{ v.end.strftime('%d %b %Y') }} · {{ v.days }} day{{ '' if v.days == 1 else 's' }}</p>
+  {% endif %}
+{% else %}
+{{ month_nav(m, prev_url, next_url, cur_month) }}
+{% endif %}
+
+{% if not v or not v.count %}
+<section class="card"><div class="empty"><span class="big">📊</span>{% if rng and not v %}Choose a date range above.{% elif rng %}No expenses in this range yet.{% else %}Nothing to analyse in {{ month_label(m) }} yet.{% endif %}</div></section>
 {% else %}
 <section class="stat2">
+  {% if rng %}
+  <div class="card"><div class="k">Spent</div><div class="v">{{ v.spent|inr0 }}</div><div class="s">{{ v.count }} expense{{ '' if v.count == 1 else 's' }}</div></div>
+  <div class="card"><div class="k">Per day</div><div class="v">{{ v.per_day|inr0 }}</div><div class="s">average</div></div>
+  {% else %}
   <div class="card"><div class="k">Spent</div><div class="v">{{ s.spent|inr0 }}</div>
     <div class="s">{% if change is not none %}<span class="{{ 'up' if change > 0 else 'down' }}">{{ '▲' if change > 0 else '▼' }} {{ change|abs }}%</span> vs {{ month_label(prev.month, short=True) }}{% else %}{{ s.count }} expenses{% endif %}</div></div>
   <div class="card"><div class="k">Per day</div><div class="v">{{ s.per_day|inr0 }}</div><div class="s">average</div></div>
@@ -15,8 +43,8 @@
   <div class="card"><div class="k">Income</div><div class="v">{{ s.income|inr0 }}</div><div class="s">this month</div></div>
   <div class="card"><div class="k">Saved</div><div class="v {{ 'down' if s.saved >= 0 else 'up' }}">{{ s.saved|inr0 }}</div><div class="s">{% if s.save_rate is not none %}{{ s.save_rate }}% of income{% else %}no income logged{% endif %}</div></div>
   {% endif %}
+  {% endif %}
 </section>
-
 <section class="card">
   <div class="sec-head"><h2>Spending split</h2></div>
   <div class="pie-wrap">
@@ -27,7 +55,7 @@
         <circle class="slice" cx="21" cy="21" r="15.9155" style="{% if p.hue is not none %}--h: {{ p.hue }}{% else %}--h: 220; --sat: 8%{% endif %}; stroke-dasharray: {{ p.len }} {{ 100 - p.len }}; stroke-dashoffset: {{ 25 - p.start }}"/>
         {% endfor %}
       </svg>
-      <div class="mid"><b>{{ s.spent|inr0 }}</b><span>{{ s.cats|length }} categor{{ 'y' if s.cats|length == 1 else 'ies' }}</span></div>
+      <div class="mid"><b>{{ v.spent|inr0 }}</b><span>{{ v.cats|length }} categor{{ 'y' if v.cats|length == 1 else 'ies' }}</span></div>
     </div>
     <ul class="legend">
       {% for p in pie %}
@@ -39,20 +67,32 @@
 
 <section class="card">
   <div class="sec-head"><h2>Where it went</h2></div>
-  {% for c, v in s.cats %}
+  {% for c, amt in v.cats %}
   <div class="brow">
-    <div class="head"><span><b>{{ c }}</b>{% if loop.first %} <span class="tag">TOP</span>{% endif %}</span><span><b>{{ v|inr0 }}</b> <span class="muted">· {{ (v / s.spent * 100)|round|int }}%</span></span></div>
-    <div class="bar cat" style="--h: {{ chues[c] }}"><i style="width: {{ [(v / s.cats[0][1] * 100)|round|int, 3]|max }}%"></i></div>
+    <div class="head"><span><b>{{ c }}</b>{% if loop.first %} <span class="tag">TOP</span>{% endif %}</span><span><b>{{ amt|inr0 }}</b> <span class="muted">· {{ (amt / v.spent * 100)|round|int }}%</span></span></div>
+    <div class="bar cat" style="--h: {{ chues[c] }}"><i style="width: {{ [(amt / v.cats[0][1] * 100)|round|int, 3]|max }}%"></i></div>
   </div>
   {% endfor %}
 </section>
 
+{% if not rng %}
 <section class="card flush">
   <div class="sec-head" style="padding-top: 14px"><h2>Biggest expenses</h2></div>
   {% for e in biggest %}{{ expense_row(e) }}{% endfor %}
 </section>
 {% endif %}
+{% endif %}
 
+{% if rng %}
+<section class="card">
+  <div class="sec-head"><h2>Month by month</h2></div>
+  <div class="trend" style="margin-top: 10px">
+    {% for x in v.trend %}
+    <a class="{{ 'sel' if x.total }}" href="{{ url_for('insights', m=x.key) }}" title="{{ month_label(x.key) }}: {{ x.total|inr }}"><i style="height: {{ x.height }}%"></i><span>{{ x.short[0] }}</span></a>
+    {% endfor %}
+  </div>
+</section>
+{% else %}
 <section class="card">
   <div class="sec-head"><h2>Last 12 months</h2></div>
   <div class="trend" style="margin-top: 10px">
@@ -64,8 +104,9 @@
   </div>
   <p class="hint" style="margin-top: 10px">Tap a bar to open that month.</p>
 </section>
+{% endif %}
 
-{% if savings %}
+{% if savings and not rng %}
 <section class="card flush">
   <div class="sec-head" style="padding-top: 14px"><h2>Savings by month</h2></div>
   {% for r in savings|reverse %}
