@@ -72,9 +72,16 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
+        shell: bash
         run: |
           export VERSION_NAME="${VERSION#v}"
-          gradle --no-daemon :app:assembleRelease
+          ok=0
+          for attempt in 1 2 3 4; do   # download servers sometimes rate-limit CI machines; just try again
+            if gradle --no-daemon :app:assembleRelease; then ok=1; break; fi
+            echo "Attempt $attempt failed. Waiting before retrying..."
+            sleep $((attempt * 40))
+          done
+          [ "$ok" = 1 ]
       - name: Rename
         run: |
           mkdir out
@@ -115,7 +122,7 @@ jobs:
 
   release:
     needs: [android, ios]
-    if: ${{ always() && needs.android.result == 'success' }}
+    if: ${{ always() && (needs.android.result == 'success' || needs.ios.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
