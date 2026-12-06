@@ -1,0 +1,125 @@
+name: Build apps and publish release
+
+# Run it: GitHub -> Actions -> "Build apps and publish release" -> Run workflow (type a version like 1.0.0),
+# or push a tag such as v1.0.0. The Android APK and iPhone IPA are attached to the Releases tab.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number, e.g. 1.0.0"
+        required: true
+        default: "1.0.0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - name: Smoke test the app in on-phone mode
+        run: |
+          python - <<'PY'
+          import os, tempfile
+          os.environ.update(EXPENSE_LOCAL_DIR=tempfile.mkdtemp(), EXPENSE_LOCAL_TOKEN="t")
+          import app
+          c = app.app.test_client()
+          assert c.get("/").status_code == 403
+          assert c.get("/?t=t").status_code == 302
+          for path in ("/", "/expenses", "/budget", "/insights", "/more", "/add"):
+              assert c.get(path).status_code == 200, path
+          print("ok")
+          PY
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.13" }
+      - name: Signing key (optional; add repository secrets to use your own)
+        shell: bash
+        run: |
+          if [ -n "${{ secrets.KEYSTORE_B64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export VERSION_NAME="${VERSION#v}"
+          gradle --no-daemon :app:assembleRelease
+      - name: Rename
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/*.apk out/ExpenseTracker.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out/*.apk }
+
+  ios:
+    needs: test
+    runs-on: macos-14
+    continue-on-error: true   # an iOS problem must never block the Android release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install briefcase
+      - run: python tools/stage_ios.py
+      - name: Create iOS project
+        working-directory: ios
+        run: briefcase create iOS --no-input
+      - name: Build for iPhone (unsigned)
+        working-directory: ios
+        run: |
+          XPROJ=$(find build -maxdepth 4 -name "*.xcodeproj" | head -1)
+          echo "Xcode project: $XPROJ"
+          xcodebuild -project "$XPROJ" -scheme "Expense Tracker" -configuration Release \
+            -sdk iphoneos -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          APP=$(find dd/Build/Products -maxdepth 2 -name "*.app" | head -1)
+          mkdir -p Payload ../out && cp -R "$APP" Payload/
+          zip -qr ../out/ExpenseTracker-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: out/*.ipa }
+
+  release:
+    needs: [android, ios]
+    if: ${{ always() && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: ls -l out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.version && format('v{0}', github.event.inputs.version) || github.ref_name }}
+          name: Expense Tracker ${{ env.VERSION }}
+          files: out/*
+          generate_release_notes: true
+          body: |
+            **Android:** download the `.apk`, open it and allow installs from your browser/files app.
+            **iPhone:** the `.ipa` is unsigned (Apple requires your own signing). Install it with AltStore, Sideloadly or TrollStore. See the README.
