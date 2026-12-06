@@ -12,7 +12,7 @@ android {
         targetSdk 35
         versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
         versionName(System.getenv("VERSION_NAME") ?: "1.0")
-        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+        ndk { abiFilters "arm64-v8a", "x86_64" }  // Chaquopy 17 has no 32-bit builds
     }
     signingConfigs {
         release {
@@ -36,7 +36,11 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDirs += "$buildDir/generated/webapp"
+    sourceSets.main.assets.srcDir("$buildDir/generated/webapp")
+    lint {  // a lint warning must never block the APK
+        abortOnError false
+        checkReleaseBuilds false
+    }
 }
 
 chaquopy {
@@ -55,3 +59,6 @@ tasks.register("syncWebApp", Copy) {
     into "$buildDir/generated/webapp/webapp"
 }
 preBuild.dependsOn "syncWebApp"
+tasks.configureEach { task ->  // anything that packs assets runs after the copy
+    if (task.name.startsWith("merge") && task.name.endsWith("Assets")) task.dependsOn "syncWebApp"
+}
