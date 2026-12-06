@@ -1,8 +1,19 @@
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        // Mirror first: Maven Central sometimes answers "429 Too Many Requests" to CI servers.
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+        gradlePluginPortal()
+        mavenCentral()
+    }
 }
 dependencyResolutionManagement {
-    repositories { google(); mavenCentral() }
+    repositories {
+        google()
+        maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+        mavenCentral()
+        maven { url "https://chaquo.com/maven" }  // Chaquopy's own host, as a last resort
+    }
 }
 rootProject.name = "Expenses"
 include ":app"
