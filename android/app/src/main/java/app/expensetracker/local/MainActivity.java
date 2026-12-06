@@ -133,6 +133,10 @@ public class MainActivity extends Activity {
 
     /** CSV / JSON backups: fetch from our own server and save to the Downloads folder. */
     private void saveDownload(String url, String cd, String mime) {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            Toast.makeText(this, "Backups need Android 10 or newer", Toast.LENGTH_LONG).show();
+            return;
+        }
         String cookie = CookieManager.getInstance().getCookie(url);
         new Thread(() -> {
             try {
