@@ -6,7 +6,7 @@ monthly summaries. No Flask in here, so it is easy to test.
 import calendar
 import math
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 DATE_FMT = "%Y-%m-%d"
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -129,6 +129,9 @@ def parse_expense(fields, cats, rates=None):
         return None, "bad_category"
     desc = str(fields.get("description", "")).strip()[:200]
     rec = {"date": d, "amount": amount, "category": cat, "description": desc}
+    ref = "".join(ch for ch in str(fields.get("ref", "")) if ch.isalnum())[:40]
+    if ref:
+        rec["ref"] = ref
     cur = fields.get("cur", "")
     if rates and cur in rates:
         rec["orig"] = {"cur": cur, "amount": amount, "rate": rates[cur]}
@@ -273,12 +276,12 @@ SETTING_DEFAULTS = {
     "name": "", "theme": "auto", "accent": "indigo", "currency": "₹", "decimals": True,
     "warn_pct": 80, "recent": 6,
     "show_safe": True, "show_streak": True, "show_bills": True, "show_top": True,
-    "rollover": False, "rates": {},
+    "rollover": False, "rates": {}, "ledger": False, "receipt_auto": False,
 }
 THEMES = ("auto", "light", "dark")
 WARN_CHOICES = (60, 70, 80, 90)
 RECENT_CHOICES = (3, 6, 10)
-BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover")
+BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover", "ledger", "receipt_auto")
 
 
 def clean_name(x):
@@ -639,3 +642,215 @@ def monthly_totals(expenses):
     for e in expenses:
         out[e["date"][:7]] = out.get(e["date"][:7], 0) + e["amount"]
     return {m: round(v, 2) for m, v in out.items()}
+
+
+# ------------------------------------------------------- lent / credit ledger
+LEDGER_KINDS = ("lent", "borrowed")
+MAX_LEDGER = 500
+
+
+def parse_ledger(fields):
+    """A person-to-person entry: 'lent' = they owe you, 'borrowed' = you owe them (credit)."""
+    kind = fields.get("kind", "")
+    if kind not in LEDGER_KINDS:
+        return None, "bad_kind"
+    person = " ".join(str(fields.get("person", "")).split())[:40]
+    if not person:
+        return None, "bad_name"
+    amount = parse_amount(fields.get("amount", ""))
+    if amount is None:
+        return None, "bad_amount"
+    d = parse_date(fields.get("date", ""))
+    if not d:
+        return None, "bad_date"
+    note = " ".join(str(fields.get("note", "")).split())[:120]
+    return {"person": person, "amount": amount, "kind": kind, "date": d, "note": note, "paid": 0.0}, None
+
+
+def valid_ledger(e):
+    try:
+        return (isinstance(e["id"], int) and not isinstance(e["id"], bool)
+                and e["kind"] in LEDGER_KINDS and isinstance(e["person"], str) and bool(e["person"])
+                and num(e["amount"]) > 0 and good_date(e["date"])
+                and isinstance(e.get("note", ""), str)
+                and (e.get("paid", 0) == 0 or num(e["paid"]) > 0))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def ledger_left(e):
+    return round(max(0.0, e["amount"] - (e.get("paid") or 0)), 2)
+
+
+def ledger_totals(items):
+    lent = sum(ledger_left(e) for e in items if e["kind"] == "lent")
+    owed = sum(ledger_left(e) for e in items if e["kind"] == "borrowed")
+    return {"lent": round(lent, 2), "owed": round(owed, 2),
+            "open": sum(1 for e in items if ledger_left(e) > 0)}
+
+
+# --------------------------------------------------------- receipt parsing
+_CAT_WORDS = (
+    ("Food", ("swiggy", "zomato", "restaurant", "cafe", "coffee", "pizza", "burger", "bakery", "hotel",
+              "biryani", "kitchen", "dhaba", "starbucks", "dominos", "mcdonald", "food", "tea", "juice", "sweets")),
+    ("Groceries", ("bigbasket", "blinkit", "zepto", "dmart", "grocery", "mart", "supermarket", "kirana",
+                   "vegetable", "fruits", "milk", "provision", "store")),
+    ("Transport", ("uber", "ola", "rapido", "metro", "irctc", "redbus", "fuel", "petrol", "diesel", "fastag",
+                   "parking", "cab", "taxi", "bus", "railway")),
+    ("Bills", ("electricity", "recharge", "jio", "airtel", "vodafone", "broadband", "bescom", "gas", "water",
+               "postpaid", "dth", "bill")),
+    ("Shopping", ("amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "mall", "fashion", "textile")),
+    ("Entertainment", ("netflix", "spotify", "hotstar", "bookmyshow", "cinema", "movie", "pvr", "inox", "prime")),
+    ("Health", ("pharmacy", "medical", "apollo", "hospital", "clinic", "medplus", "pharmeasy", "1mg", "lab")),
+)
+_AMT = r"(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)"
+_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+
+
+def _to_num(raw):
+    try:
+        v = float(raw.replace(",", ""))
+    except ValueError:
+        return None
+    return v if 0 < v <= 1e9 else None
+
+
+def _receipt_amount(text):
+    # 1) a number right after a currency mark (₹ is often misread as ?, %, z, T, X, 2 by OCR)
+    for pat in (r"(?:₹|rs\.?|inr|\u20b9)\s*" + _AMT,
+                r"(?:amount|paid|sent|debited|total)\D{0,12}" + _AMT,
+                r"[₹?]\s*" + _AMT):
+        for m in re.finditer(pat, text, re.I):
+            v = _to_num(m.group(1))
+            if v:
+                return v
+    # 2) a lone number on its own line, as in the Google Pay big-amount screen
+    for line in text.splitlines():
+        m = re.fullmatch(r"\s*[^\w\s]?\s*" + _AMT + r"\s*", line)
+        if m and _to_num(m.group(1)) and not re.fullmatch(r"\d{6,}", m.group(1)):
+            return _to_num(m.group(1))
+    return None
+
+
+def _receipt_date(text, today):
+    for m in re.finditer(r"\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*,?\s+(\d{4})\b", text):
+        mo = _MONTHS.get(m.group(2).lower())
+        if mo:
+            try:
+                return date(int(m.group(3)), mo, int(m.group(1))).isoformat()
+            except ValueError:
+                pass
+    for m in re.finditer(r"\b([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b", text):
+        mo = _MONTHS.get(m.group(1).lower())
+        if mo:
+            try:
+                return date(int(m.group(3)), mo, int(m.group(2))).isoformat()
+            except ValueError:
+                pass
+    m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b", text)
+    if m:
+        try:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+        except ValueError:
+            pass
+    m = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", text)
+    if m and good_date(m.group(0)):
+        return m.group(0)
+    # "Today" / "Yesterday" or nothing readable
+    if re.search(r"\byesterday\b", text, re.I):
+        return (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    return today
+
+
+def parse_receipt(text, cats, today):
+    """Read a shared payment receipt (Google Pay, PhonePe, Paytm, bank SMS...).
+    Returns a dict with amount, payee, date, category, ref, received; amount is None if unreadable."""
+    text = str(text or "")[:4000]
+    low = text.lower()
+    out = {"amount": _receipt_amount(text), "payee": "", "date": _receipt_date(text, today),
+           "category": "", "ref": "", "received": False}
+    out["received"] = bool(re.search(r"\b(received from|paid you|credited|money received|you received)\b", low))
+    m = re.search(r"(?:paid to|payment to|sent to|to:?|paying)\s+([A-Za-z][A-Za-z0-9 .&'_-]{1,38})", text, re.I)
+    if m:
+        out["payee"] = " ".join(re.split(r"\s{2,}|\n|[@₹]|\bUPI\b|\bon\b\s+\d", m.group(1))[0].split())[:40]
+    if not out["payee"]:
+        m = re.search(r"(?:received from|from:?)\s+([A-Za-z][A-Za-z0-9 .&'_-]{1,38})", text, re.I)
+        if m:
+            out["payee"] = " ".join(m.group(1).split())[:40]
+    m = re.search(r"(?:upi\s*(?:transaction\s*)?(?:id|ref(?:erence)?)|transaction\s*id|utr|ref(?:erence)?\s*(?:no|id|number)?)\D{0,6}(\d{9,18}|[A-Z0-9]{10,22})",
+                  text, re.I)
+    if m:
+        out["ref"] = "".join(ch for ch in m.group(1) if ch.isalnum())[:40]
+    hay = (out["payee"] + " " + low).lower()
+    for cat, words in _CAT_WORDS:
+        if any(w in hay for w in words):
+            for c in cats:
+                if c.lower() == cat.lower():
+                    out["category"] = c
+                    break
+            else:
+                out["category"] = cat if cat in ("Food", "Groceries", "Transport", "Bills", "Shopping") else ""
+            if out["category"]:
+                break
+    if not out["category"]:
+        out["category"] = next((c for c in cats if c.lower() in ("other", "others", "misc")), "")
+    return out
+
+
+# --------------------------------------------------------------- bar graph
+def short_amount(v):
+    """Compact label for the top of a bar: 950, 1.2k, 15k, 1.5L (lakh), 2.3Cr."""
+    v = float(v)
+    if v >= 1e7:
+        return f"{v / 1e7:.1f}".rstrip("0").rstrip(".") + "Cr"
+    if v >= 1e5:
+        return f"{v / 1e5:.1f}".rstrip("0").rstrip(".") + "L"
+    if v >= 1e4:
+        return f"{v / 1e3:.0f}k"
+    if v >= 1e3:
+        return f"{v / 1e3:.1f}".rstrip("0").rstrip(".") + "k"
+    return f"{v:.0f}"
+
+
+def bar_series(expenses, mode, month, today, back=0):
+    """One bar graph, three zoom levels.
+    w = seven days ending today (back pages the week), m = every day of `month`,
+    y = twelve months ending `month`. Returns bars + total/average and paging info."""
+    by_day, by_month = {}, {}
+    for e in expenses:
+        by_day[e["date"]] = by_day.get(e["date"], 0) + e["amount"]
+    bars = []
+    if mode == "w":
+        end = today - timedelta(days=7 * back)
+        for i in range(6, -1, -1):
+            d = end - timedelta(days=i)
+            bars.append({"label": d.strftime("%a")[:2], "sub": str(d.day), "key": d.isoformat(),
+                         "value": by_day.get(d.isoformat(), 0), "now": d == today, "future": d > today})
+        title = f"{bars[0]['key'][8:]} {month_label(bars[0]['key'][:7], True)} – {end.day} {month_label(end.isoformat()[:7], True)}"
+    elif mode == "y":
+        for e in expenses:
+            by_month[e["date"][:7]] = by_month.get(e["date"][:7], 0) + e["amount"]
+        cur = today.isoformat()[:7]
+        for i in range(11, -1, -1):
+            m = month_shift(month, -i)
+            bars.append({"label": month_label(m, True)[0], "sub": month_label(m, True), "key": m,
+                         "value": by_month.get(m, 0), "now": m == cur, "future": m > cur})
+        title = f"{month_label(bars[0]['key'], True)} {bars[0]['key'][:4]} – {month_label(month, True)} {month[:4]}"
+    else:
+        n = days_in_month(month)
+        for i in range(1, n + 1):
+            k = f"{month}-{i:02d}"
+            bars.append({"label": str(i) if i in (1, 5, 10, 15, 20, 25, n) else "", "sub": str(i), "key": k,
+                         "value": by_day.get(k, 0), "now": k == today.isoformat(), "future": k > today.isoformat()})
+        title = month_label(month)
+    top = max((b["value"] for b in bars), default=0)
+    for b in bars:
+        b["value"] = round(b["value"], 2)
+        b["h"] = 0 if not b["value"] else max(4, round(b["value"] / top * 100))
+        b["short"] = short_amount(b["value"]) if b["value"] else ""
+    shown = [b for b in bars if not b["future"]]
+    total = round(sum(b["value"] for b in shown), 2)
+    avg = round(total / len(shown), 2) if shown else 0
+    peak = max(shown, key=lambda b: b["value"], default=None)
+    return {"bars": bars, "total": total, "avg": avg, "title": title,
+            "peak": peak if peak and peak["value"] else None, "top": round(top, 2)}

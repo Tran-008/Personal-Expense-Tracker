@@ -28,3 +28,12 @@
     if (inputs[k].value) inputs[k].value = fmt(inputs[k].value);
   }
 })();
+
+/* Instant opens: a service worker keeps pages on the phone (web only; the phone apps are already local). */
+if ("serviceWorker" in navigator && document.documentElement.getAttribute("data-sw")) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("/sw.js").then(function (r) {
+      return navigator.serviceWorker.ready.then(function (reg) { if (reg.active) reg.active.postMessage("warm"); });
+    }).catch(function () {});
+  });
+}

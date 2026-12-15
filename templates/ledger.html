@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block heading %}Lent &amp; credit{% endblock %}
+{% block content %}
+<section class="duo" aria-label="Totals">
+  <div class="card"><div class="k">Lent out</div><div class="v pos">{{ totals.lent|inr0 }}</div><div class="s">others owe you</div></div>
+  <div class="card"><div class="k">Credit</div><div class="v {{ 'neg' if totals.owed else '' }}">{{ totals.owed|inr0 }}</div><div class="s">you owe</div></div>
+</section>
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+<form class="card" method="post" action="{{ url_for('ledger_add') }}">
+  <div class="sec-head"><h2>New entry</h2></div>
+  <div class="chips" role="radiogroup" aria-label="Type">
+    <input type="radio" name="kind" id="k-lent" value="lent" {{ 'checked' if form.kind != 'borrowed' }}><label for="k-lent">💸 I lent</label>
+    <input type="radio" name="kind" id="k-bor" value="borrowed" {{ 'checked' if form.kind == 'borrowed' }}><label for="k-bor">🤝 I borrowed (credit)</label>
+  </div>
+  <div class="amount-box" style="margin-top: 14px">
+    <span aria-hidden="true">{{ settings.currency }}</span>
+    <input name="amount" type="text" data-money inputmode="decimal" autocomplete="off" placeholder="0" value="{{ form.amount or '' }}" required aria-label="Amount">
+  </div>
+  <label class="field" for="person">Person</label>
+  <input id="person" type="text" name="person" maxlength="40" placeholder="Who?" value="{{ form.person or '' }}" required>
+  <label class="field" for="date">Date</label><input id="date" type="date" name="date" value="{{ form.date }}" required>
+  <label class="field" for="note">Note (optional)</label><input id="note" type="text" name="note" maxlength="120" placeholder="What for?" value="{{ form.note or '' }}">
+  <div class="btns"><button class="btn primary" type="submit">Save</button></div>
+</form>
+
+{% macro entries(title, items, empty) %}
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>{{ title }}</h2></div>
+  {% for e in items %}
+  {% set rest = left(e) %}
+  <div class="lrow">
+    <div class="top">
+      <span class="t"><b>{{ e.person }}</b><small>{{ e.date[8:] }}/{{ e.date[5:7] }}{% if e.note %} · {{ e.note }}{% endif %}</small></span>
+      <span class="amt">{{ rest|inr0 }}</span>
+    </div>
+    {% if e.paid %}<div class="bar"><i style="width: {{ ((e.paid / e.amount) * 100)|round|int }}%"></i></div>
+    <p class="hint">{{ e.paid|inr0 }} of {{ e.amount|inr0 }} paid</p>{% endif %}
+    <form class="pay" method="post" action="{{ url_for('ledger_pay', lid=e.id) }}">
+      <input type="text" name="amount" data-money inputmode="decimal" autocomplete="off" placeholder="{{ rest|inr0 }}" aria-label="Amount paid">
+      <button class="btn small primary" type="submit">{{ 'Got paid' if e.kind == 'lent' else 'I paid' }}</button>
+      <button class="btn small danger" type="submit" formaction="{{ url_for('ledger_delete', lid=e.id) }}" formnovalidate aria-label="Delete entry">✕</button>
+    </form>
+  </div>
+  {% else %}<p class="hint" style="padding: 4px 6px 14px">{{ empty }}</p>{% endfor %}
+</section>
+{% endmacro %}
+
+{{ entries('Others owe you', lent, 'Nobody owes you anything.') }}
+{{ entries('You owe', owed, 'You owe nobody. Nice.') }}
+
+{% if done %}
+<section class="card flush">
+  <details class="tip">
+    <summary>✅ Settled ({{ done|length }})</summary>
+    {% for e in done %}
+    <div class="row"><span class="t"><b>{{ e.person }}</b><small>{{ 'Lent' if e.kind == 'lent' else 'Borrowed' }} · {{ e.date[8:] }}/{{ e.date[5:7] }}</small></span>
+      <span class="amt">{{ e.amount|inr0 }}</span>
+      <form method="post" action="{{ url_for('ledger_delete', lid=e.id) }}"><button class="btn small danger" type="submit" aria-label="Delete entry">✕</button></form></div>
+    {% endfor %}
+  </details>
+</section>
+{% endif %}
+<p class="hint">Lent and credit amounts are tracked here only. They don't change your spending or budget.</p>
+{% endblock %}

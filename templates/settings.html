@@ -70,6 +70,12 @@
     <label class="check"><input type="checkbox" name="show_top" value="1" {{ 'checked' if settings.show_top }}> Top category</label>
   </section>
 
+  <section class="card">
+    <div class="sec-head"><h2>Shared receipts</h2></div>
+    <label class="check" style="margin-top: 0"><input type="checkbox" name="receipt_auto" value="1" {{ 'checked' if settings.receipt_auto }}> Add shared receipts automatically</label>
+    <p class="hint" style="margin-top: 8px">Share a Google Pay receipt to this app and it is saved at once, with no confirm screen. Off by default so you can check it first.</p>
+  </section>
+
   <div class="btns sticky-save">
     <button class="btn primary" type="submit">Save preferences</button>
     <button class="btn" type="submit" name="reset" value="1" formnovalidate>Reset to defaults</button>

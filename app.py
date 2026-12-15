@@ -11,6 +11,7 @@ Deploy:       see README.md (Vercel detects this file automatically)
 import csv
 import hashlib
 import io
+from urllib.parse import urlencode
 import json
 import os
 import secrets
@@ -27,6 +28,7 @@ import logic as L
 from storage import UID_RE, AuthError, SupabaseStore, make_store
 
 MAX_EXPENSES, MAX_INCOME, MAX_RULES = 5000, 2000, 50
+FEATURES = ("income", "recurring", "ledger")  # optional switches that live on More
 UNDO_SECONDS = 6
 COOKIE = "uid"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +56,7 @@ else:
 AUTH_ON = isinstance(store, SupabaseStore)
 SESSION_COOKIES = ("sb_at", "sb_rt")
 PUBLIC_PAGES = {"login", "signup", "forgot", "confirm", "confirm_post"}
-OPEN_FILES = {"manifest", "icon", "apple_icon", "css", "js", "assetlinks", "download_android"}  # "Add to home screen" files need no sign-in
+OPEN_FILES = {"sw", "manifest", "icon", "apple_icon", "css", "js", "assetlinks", "download_android"}  # "Add to home screen" files need no sign-in
 
 # The stylesheet is a separate, permanently cacheable file (its name changes whenever the
 # CSS changes), so after the first page every other page only has to send HTML.
@@ -63,6 +65,9 @@ with open(os.path.join(HERE, "templates", "style.css"), encoding="utf-8") as _f:
 CSS_URL = "/s/" + hashlib.sha1(CSS_TEXT.encode("utf-8")).hexdigest()[:10] + ".css"
 with open(os.path.join(HERE, "templates", "money.js"), encoding="utf-8") as _f:
     JS_TEXT = _f.read()
+with open(os.path.join(HERE, "templates", "sw.js"), encoding="utf-8") as _f:
+    SW_RAW = _f.read()
+SW_TEXT = SW_RAW.replace("__V__", hashlib.sha1((CSS_TEXT + JS_TEXT + SW_RAW).encode("utf-8")).hexdigest()[:8])
 JS_URL = "/s/" + hashlib.sha1(JS_TEXT.encode("utf-8")).hexdigest()[:10] + ".js"
 
 # Optional Android app (see README): a link to the APK, and the Digital Asset Links
@@ -108,6 +113,11 @@ MESSAGES = {
     "cat_deleted": "Category deleted. Its expenses moved to another category",
     "bad_category": "Enter a category name",
     "last_category": "You need at least one category",
+    "ledger_added": "Saved to your ledger",
+    "ledger_paid": "Payment recorded",
+    "ledger_settled": "Settled. Nothing left to pay",
+    "ledger_deleted": "Entry removed",
+    "dup": "That payment is already in your expenses",
 }
 ERRORS = {
     "bad_date": "Enter a valid date.",
@@ -115,6 +125,7 @@ ERRORS = {
     "bad_category": "Choose a category or type a new one.",
     "bad_name": "Give it a name.",
     "bad_day": "Pick a day between 1 and 28.",
+    "bad_kind": "Choose whether you lent or borrowed.",
     "too_many": "Storage limit reached. Delete some old entries first.",
     "save_failed": "Could not save your data. Please try again.",
 }
@@ -197,7 +208,8 @@ def identify_visitor():
             t = request.args.get("t", "")
             if LOCAL_TOKEN and secrets.compare_digest(t, LOCAL_TOKEN):
                 g.set_local = True
-                return redirect(request.path or "/")
+                rest = [(k, v) for k, v in request.args.items(multi=True) if k != "t"]
+                return redirect((request.path or "/") + ("?" + urlencode(rest) if rest else ""))
             abort(403)
         return None
     if AUTH_ON:
@@ -245,6 +257,7 @@ def finish(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "same-origin"
     resp.headers["Content-Security-Policy"] = (
+        "default-src 'none'; connect-src 'self'" if request.endpoint == "sw" else  # the worker may fetch this site only
         "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; "
         "manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     # "private, no-cache" keeps data out of shared caches but still lets the browser's
@@ -285,6 +298,7 @@ def load():
         "settings": L.clean_settings(s),
         "income": [e for e in as_list(raw.get("income")) if isinstance(e, dict) and L.valid_income(e)],
         "recurring": [r for r in as_list(raw.get("recurring")) if isinstance(r, dict) and L.valid_rule(r)],
+        "ledger": [e for e in as_list(raw.get("ledger")) if isinstance(e, dict) and L.valid_ledger(e)][:L.MAX_LEDGER],
         "trash": trash,
     }
 
@@ -383,8 +397,9 @@ def home():
     st = d["settings"]
     bills = L.upcoming_rules(d, today(), 7) if st["recurring"] and st["show_bills"] and s["is_current"] else []
     streak = L.no_spend_streak(d["expenses"], today()) if st["show_streak"] and s["is_current"] else None
+    owe = L.ledger_totals(d["ledger"]) if st["ledger"] else None
     return page("home.html", "home", m=m, s=s, groups=groups, alerts=alerts, bills=bills, streak=streak,
-                has_more=s["count"] > shown)
+                has_more=s["count"] > shown, owe=owe)
 
 
 @app.get("/plan")
@@ -414,13 +429,13 @@ def settings_save():
     d = D()
     f = request.form
     if f.get("reset"):
-        keep = {k: d["settings"][k] for k in ("income", "recurring")}
+        keep = {k: d["settings"][k] for k in FEATURES}
         d["settings"] = L.clean_settings(keep)
     else:
-        raw = {k: d["settings"][k] for k in ("income", "recurring")}  # feature switches live on More
+        raw = {k: d["settings"][k] for k in FEATURES}  # feature switches live on More
         raw.update({k: f.get(k) for k in ("name", "theme", "accent", "currency", "warn_pct", "recent")})
         raw["rates"] = {sym: str(f.get("rate_" + sym, "")).replace(",", "") for sym in L.CURRENCIES}
-        for k in ("decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover"):
+        for k in ("decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover", "receipt_auto"):
             raw[k] = f.get(k) == "1"
         d["settings"] = L.clean_settings(raw)
     if not try_save():
@@ -482,19 +497,23 @@ def insights():
     change = None
     if prev["spent"] > 0:
         change = round((s["spent"] - prev["spent"]) / prev["spent"] * 100)
-    totals = L.monthly_totals(d["expenses"])
     months = [L.month_shift(m, -i) for i in range(11, -1, -1)]
-    peak = max((totals.get(x, 0) for x in months), default=0) or 1
-    trend = [{"key": x, "short": L.month_label(x, short=True), "total": totals.get(x, 0),
-              "height": max(3, round(totals.get(x, 0) / peak * 100)) if totals.get(x) else 3,
-              "selected": x == m} for x in months]
+    mode = request.args.get("g", "")
+    if mode not in ("w", "m", "y"):
+        mode = "w" if m == cur_month() else "m"
+    try:
+        back = min(max(int(request.args.get("go", "0")), 0), 520)
+    except ValueError:
+        back = 0
+    graph = L.bar_series(d["expenses"], mode, m, today(), back)
+    graph["mode"], graph["back"] = mode, back
     biggest = sorted(s["items"], key=lambda e: -e["amount"])[:3]
     savings = []
     if d["settings"]["income"]:
         savings = [L.summarize(d, x, today()) for x in months[-6:]]
         savings = [r for r in savings if r["income"] or r["spent"]]
     return page("insights.html", "insights", rng=None, v=s, ranges=RANGES, m=m, s=s, prev=prev, change=change,
-                trend=trend, biggest=biggest, savings=savings, pie=L.pie_slices(s["cats"], s["spent"]),
+                graph=graph, biggest=biggest, savings=savings, pie=L.pie_slices(s["cats"], s["spent"]),
                 chues=L.chart_hues(s["cats"]))
 
 
@@ -561,6 +580,8 @@ def add():
     if err:
         return page("add.html", "add", status=400, kind="expense", form=request.form,
                     editing=None, cats=category_order(d), error=ERRORS[err])
+    if rec.get("ref") and any(e.get("ref") == rec["ref"] for e in d["expenses"]):
+        return redirect(url_for("home", msg="dup"))  # the same UPI payment shared twice
     rec["id"] = next_id(d["expenses"])
     d["expenses"].append(rec)
     if rec["category"] not in d["categories"]:
@@ -685,7 +706,7 @@ def _float(raw):
 # ------------------------------------------------- settings / optional
 @app.post("/settings/<feature>/<state>")
 def toggle(feature, state):
-    if feature not in ("income", "recurring") or state not in ("on", "off"):
+    if feature not in FEATURES or state not in ("on", "off"):
         abort(404)
     d = D()
     d["settings"][feature] = state == "on"
@@ -939,6 +960,91 @@ def database_unreachable(err):
     return auth_page("down", 503)
 
 
+# ------------------------------------------------------ lent / credit
+def ledger_page(status=200, error=None, form=None):
+    d = D()
+    if not d["settings"]["ledger"]:
+        return redirect(url_for("more"))
+    items = sorted(d["ledger"], key=lambda e: (e["date"], e["id"]), reverse=True)
+    openi = [e for e in items if L.ledger_left(e) > 0]
+    done = [e for e in items if L.ledger_left(e) <= 0]
+    return render_template("ledger.html", tab="more", totals=L.ledger_totals(items), lent=[e for e in openi if e["kind"] == "lent"],
+                           owed=[e for e in openi if e["kind"] == "borrowed"], done=done, left=L.ledger_left,
+                           error=error, form=form or {"kind": "lent", "date": today().isoformat()}), status
+
+
+@app.get("/ledger")
+def ledger():
+    return ledger_page()
+
+
+@app.post("/ledger")
+def ledger_add():
+    d = D()
+    if not d["settings"]["ledger"]:
+        return redirect(url_for("more"))
+    rec, err = L.parse_ledger(request.form)
+    if not err and len(d["ledger"]) >= L.MAX_LEDGER:
+        err = "too_many"
+    if err:
+        return ledger_page(400, ERRORS[err], request.form)
+    rec["id"] = next_id(d["ledger"])
+    d["ledger"].append(rec)
+    if not try_save():
+        return ledger_page(500, ERRORS["save_failed"], request.form)
+    return redirect(url_for("ledger", msg="ledger_added"))
+
+
+@app.post("/ledger/<int:lid>/pay")
+def ledger_pay(lid):
+    d = D()
+    e = find(d["ledger"], lid)
+    if e is None:
+        return redirect(url_for("ledger"))
+    raw = request.form.get("amount", "").strip()
+    left = L.ledger_left(e)
+    amt = L.parse_amount(raw) if raw else left  # blank = the whole rest
+    if amt is None:
+        return redirect(url_for("ledger", msg="bad_category"))
+    e["paid"] = round(min(e["amount"], (e.get("paid") or 0) + amt), 2)
+    msg = "ledger_settled" if L.ledger_left(e) <= 0 else "ledger_paid"
+    return redirect(url_for("ledger", msg=msg if try_save() else "save_failed"))
+
+
+@app.post("/ledger/<int:lid>/delete")
+def ledger_delete(lid):
+    d = D()
+    d["ledger"] = [e for e in d["ledger"] if e["id"] != lid]
+    return redirect(url_for("ledger", msg="ledger_deleted" if try_save() else "save_failed"))
+
+
+# ------------------------------------------------------ shared receipts
+@app.route("/receipt", methods=["GET", "POST"])
+def receipt():
+    """A shared (or pasted) payment receipt becomes a ready-to-save expense."""
+    d = D()
+    text = "\n".join(str(request.values.get(k, "")) for k in ("title", "text", "url"))[:4000].strip()
+    if not text:
+        return redirect(url_for("add_form"))
+    r = L.parse_receipt(text, d["categories"], today().isoformat())
+    if r["ref"] and any(e.get("ref") == r["ref"] for e in d["expenses"]):
+        return redirect(url_for("home", msg="dup"))
+    form = {"date": r["date"], "amount": f"{r['amount']:.2f}".rstrip("0").rstrip(".") if r["amount"] else "", "category": r["category"],
+            "description": r["payee"][:200], "new_category": "", "ref": r["ref"]}
+    if (d["settings"]["receipt_auto"] and r["amount"] and r["category"] and not r["received"]
+            and len(d["expenses"]) < MAX_EXPENSES):
+        rec, err = L.parse_expense(form, d["categories"])
+        if rec:
+            rec["id"] = next_id(d["expenses"])
+            d["expenses"].append(rec)
+            if rec["category"] not in d["categories"]:
+                d["categories"].append(rec["category"])
+            if try_save():
+                return redirect(url_for("home", msg="added"))
+    return page("add.html", "add", kind="expense", form=form, editing=None, cats=category_order(d), error=None,
+                banner=r)
+
+
 # ---------------------------------------------------- export / import
 @app.get("/export.csv")
 def export_csv():
@@ -960,7 +1066,7 @@ def export_csv():
 @app.get("/export.json")
 def export_json():
     d = D()
-    keep = {k: d[k] for k in ("expenses", "categories", "cats_v2", "budgets", "settings", "income", "recurring")}
+    keep = {k: d[k] for k in ("expenses", "categories", "cats_v2", "budgets", "settings", "income", "recurring", "ledger")}
     return Response(json.dumps(keep, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=expenses.json"})
 
@@ -980,7 +1086,7 @@ def import_json():
     extra = data if isinstance(data, dict) else {}
 
     d = D()
-    was_empty = not d["expenses"] and not d["income"] and not d["recurring"]
+    was_empty = not d["expenses"] and not d["income"] and not d["recurring"] and not d["ledger"]
     seen = {(e["date"], e["amount"], e["category"], e.get("description", "")) for e in d["expenses"]}
     nid = next_id(d["expenses"])
     added = 0
@@ -1021,12 +1127,22 @@ def import_json():
                 rec["last"] = r.get("last") if L.valid_month(r.get("last")) else None
                 rec["active"] = bool(r.get("active", True))
                 d["recurring"].append(rec)
+    led_seen = {(e["person"], e["amount"], e["kind"], e["date"]) for e in d["ledger"]}
+    for r in as_list(extra.get("ledger")):
+        if isinstance(r, dict) and len(d["ledger"]) < L.MAX_LEDGER:
+            rec, err = L.parse_ledger(r)
+            if not err and (rec["person"], rec["amount"], rec["kind"], rec["date"]) not in led_seen:
+                led_seen.add((rec["person"], rec["amount"], rec["kind"], rec["date"]))
+                paid = L.num(r.get("paid"))
+                rec["paid"] = round(min(paid, rec["amount"]), 2)
+                rec["id"] = next_id(d["ledger"])
+                d["ledger"].append(rec)
     st = extra.get("settings")
     if isinstance(st, dict):
-        for k in ("income", "recurring"):
+        for k in FEATURES:
             d["settings"][k] = d["settings"][k] or bool(st.get(k))
         if was_empty:  # restoring into an empty app: bring the look along too
-            d["settings"] = L.clean_settings({**st, **{k: d["settings"][k] for k in ("income", "recurring")}})
+            d["settings"] = L.clean_settings({**st, **{k: d["settings"][k] for k in FEATURES}})
     if not try_save():
         return redirect(url_for("more", msg="bad_file"))
     return redirect(url_for("more", imported=added))
@@ -1041,6 +1157,8 @@ def manifest():
         "id": "/", "lang": "en-IN", "categories": ["finance", "productivity"],
         "start_url": "/", "scope": "/", "display": "standalone",
         "orientation": "portrait",
+        "share_target": {"action": "/receipt", "method": "GET",
+                         "params": {"title": "title", "text": "text", "url": "url"}},
         "shortcuts": [
             {"name": "Add expense", "short_name": "Add", "url": "/add",
              "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
@@ -1068,6 +1186,13 @@ def icon(name):
 def css(version):
     resp = Response(CSS_TEXT, mimetype="text/css")
     resp.headers["Cache-Control"] = "public, max-age=31536000, s-maxage=31536000, immutable"
+    return resp
+
+
+@app.get("/sw.js")
+def sw():
+    resp = Response(SW_TEXT, mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"  # the browser re-checks it on every launch, so updates arrive
     return resp
 
 

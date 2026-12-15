@@ -28,6 +28,39 @@
 {{ month_nav(m, prev_url, next_url, cur_month) }}
 {% endif %}
 
+{% if not rng %}
+<section class="card" aria-label="Spending graph">
+  <div class="sec-head"><h2>Spending graph</h2></div>
+  <nav class="seg three" aria-label="Graph range">
+    {% for k, label in (('w', 'Week'), ('m', 'Month'), ('y', 'Year')) %}
+    <a class="{{ 'on' if graph.mode == k }}" href="{{ url_for('insights', m=m, g=k) }}">{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <div class="gnav">
+    {% if graph.mode == 'w' %}<a href="{{ url_for('insights', m=m, g='w', go=graph.back + 1) }}" aria-label="Earlier week">‹</a>{% else %}<span></span>{% endif %}
+    <b>{{ graph.title }}</b>
+    {% if graph.mode == 'w' and graph.back > 0 %}<a href="{{ url_for('insights', m=m, g='w', go=graph.back - 1) }}" aria-label="Later week">›</a>{% else %}<span></span>{% endif %}
+  </div>
+  <div class="gstats">
+    <div><span>Total</span><b>{{ graph.total|inr0 }}</b></div>
+    <div><span>Avg / {{ 'month' if graph.mode == 'y' else 'day' }}</span><b>{{ graph.avg|inr0 }}</b></div>
+    <div><span>Highest</span><b>{{ graph.peak.value|inr0 if graph.peak else '–' }}</b></div>
+  </div>
+  <div class="gplot {{ 'dense' if graph.bars|length > 12 }}" role="img" aria-label="Bar graph of spending, {{ graph.title }}">
+    {% for b in graph.bars %}
+    {% set cls = 'gb' ~ (' now' if b.now) ~ (' fut' if b.future) ~ (' zero' if not b.value) %}
+    {% set tip = (b.sub ~ ': ' ~ (b.value|inr0)) %}
+    {% if graph.mode == 'y' %}<a class="{{ cls }}" href="{{ url_for('insights', m=b.key, g='m') }}" title="{{ tip }}">
+    {% else %}<div class="{{ cls }}" title="{{ tip }}">{% endif %}
+      <em>{{ b.short if (graph.mode != 'm') else '' }}</em><i style="--h: {{ (b.h / 100)|round(2) }}"></i>
+      <span>{{ b.label }}{% if graph.mode == 'w' %}<small>{{ b.sub }}</small>{% endif %}</span>
+    {% if graph.mode == 'y' %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </div>
+  <p class="hint" style="margin-top: 10px">{% if graph.mode == 'y' %}Tap a month to see it day by day.{% elif graph.mode == 'w' %}Use the arrows to look at earlier weeks.{% else %}Each bar is one day.{% endif %}</p>
+</section>
+{% endif %}
+
 {% if not v or not v.count %}
 <section class="card"><div class="empty"><span class="big">📊</span>{% if rng and not v %}Choose a date range above.{% elif rng %}No expenses in this range yet.{% else %}Nothing to analyse in {{ month_label(m) }} yet.{% endif %}</div></section>
 {% else %}
@@ -45,6 +78,7 @@
   {% endif %}
   {% endif %}
 </section>
+
 <section class="card">
   <div class="sec-head"><h2>Spending split</h2></div>
   <div class="pie-wrap">
@@ -91,18 +125,6 @@
     <a class="{{ 'sel' if x.total }}" href="{{ url_for('insights', m=x.key) }}" title="{{ month_label(x.key) }}: {{ x.total|inr }}"><i style="height: {{ x.height }}%"></i><span>{{ x.short[0] }}</span></a>
     {% endfor %}
   </div>
-</section>
-{% else %}
-<section class="card">
-  <div class="sec-head"><h2>Last 12 months</h2></div>
-  <div class="trend" style="margin-top: 10px">
-    {% for t in trend %}
-    <a class="{{ 'sel' if t.selected }}" href="{{ url_for('insights', m=t.key) }}" title="{{ month_label(t.key) }}: {{ t.total|inr }}">
-      <i style="height: {{ t.height }}%"></i><span>{{ t.short[0] }}</span>
-    </a>
-    {% endfor %}
-  </div>
-  <p class="hint" style="margin-top: 10px">Tap a bar to open that month.</p>
 </section>
 {% endif %}
 

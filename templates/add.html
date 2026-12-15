@@ -8,6 +8,11 @@
 </div>
 {% endif %}
 {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+{% if banner %}
+<div class="note info" role="status"><span>🧾</span><span>
+  {% if banner.amount %}Read from your receipt. Check it and tap <b>Add expense</b>.{% else %}Couldn't find an amount in that receipt. Type it below.{% endif %}
+  {% if banner.received %}<br>It looks like money you <b>received</b>{% if settings.income %}. <a href="{{ url_for('add_form', type='income') }}">Add it as income instead</a>{% endif %}.{% endif %}</span></div>
+{% endif %}
 
 <form class="card" method="post" action="{{ url_for('add_income') if kind == 'income' else (url_for('edit', eid=editing.id) if editing else url_for('add')) }}">
   <div class="amount-box">
@@ -17,6 +22,7 @@
       {% for sym in settings.rates %}<option value="{{ sym }}" {{ 'selected' if form.cur == sym }}>{{ sym }}</option>{% endfor %}
     </select>
     {% else %}<span aria-hidden="true">{{ settings.currency }}</span>{% endif %}
+    {% if form.ref %}<input type="hidden" name="ref" value="{{ form.ref }}">{% endif %}
     <input id="amount" name="amount" type="text" data-money inputmode="decimal" autocomplete="off" placeholder="0" value="{{ form.amount }}" required {{ '' if editing else 'autofocus' }} aria-label="Amount">
   </div>
 
@@ -60,6 +66,16 @@
     {% endif %}
   </div>
 </form>
+{% if not editing and kind != 'income' and not banner %}
+<details class="tip paste">
+  <summary>🧾 Paste a payment receipt</summary>
+  <form method="post" action="{{ url_for('receipt') }}">
+    <p class="hint">Copy the text of a Google Pay, PhonePe or bank message and paste it here. The amount, payee and date are filled in for you.</p>
+    <textarea name="text" rows="4" maxlength="3000" placeholder="Paste receipt text" aria-label="Receipt text" required></textarea>
+    <button class="btn small primary" type="submit">Read receipt</button>
+  </form>
+</details>
+{% endif %}
 {% if editing %}
 <form id="delete-form" method="post" action="{{ url_for('delete', eid=editing.id) }}"></form>
 {% endif %}

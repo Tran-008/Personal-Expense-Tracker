@@ -41,6 +41,8 @@ public class MainActivity extends Activity {
     private int port;
     private String token;
     private static boolean started;  // server survives rotation / activity recreation
+    private boolean ready;           // the local server answers (UI thread only)
+    private String pendingUrl;       // a shared receipt that arrived before the server was ready
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -68,7 +70,48 @@ public class MainActivity extends Activity {
             }
         });
         web.setDownloadListener((url, ua, cd, mime, len) -> saveDownload(url, cd, mime));
+        handleShare(getIntent());
         launch(b);
+    }
+
+    /** A receipt shared from Google Pay / PhonePe / SMS: text is read directly, a picture is read on-device (OCR). */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleShare(intent);
+    }
+
+    private void handleShare(Intent in) {
+        if (in == null || !Intent.ACTION_SEND.equals(in.getAction())) return;
+        String type = in.getType() == null ? "" : in.getType();
+        if (type.startsWith("text/")) {
+            String t = in.getStringExtra(Intent.EXTRA_TEXT);
+            String sub = in.getStringExtra(Intent.EXTRA_SUBJECT);
+            openReceipt(((sub == null ? "" : sub + "\n") + (t == null ? "" : t)).trim());
+        } else if (type.startsWith("image/")) {
+            Uri img = android.os.Build.VERSION.SDK_INT >= 33
+                    ? in.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class) : in.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (img == null) return;
+            if (!ReceiptOcr.available()) {
+                Toast.makeText(this, "Reading pictures isn't included in this build. Share the receipt as text instead.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "Reading receipt…", Toast.LENGTH_SHORT).show();
+            ReceiptOcr.read(this, img, new ReceiptOcr.Done() {
+                @Override public void text(String t) { openReceipt(t); }
+                @Override public void fail() {
+                    Toast.makeText(MainActivity.this, "Couldn't read that picture. Try sharing it as text.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
+
+    private void openReceipt(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        if (text.length() > 3000) text = text.substring(0, 3000);
+        String url = "/receipt?text=" + Uri.encode(text);
+        if (ready) web.loadUrl("http://127.0.0.1:" + port + url + "&t=" + token);
+        else pendingUrl = url;
     }
 
     private void launch(Bundle saved) {
@@ -99,8 +142,13 @@ public class MainActivity extends Activity {
                     try (Socket k = new Socket("127.0.0.1", port)) { break; }
                     catch (Exception e) { Thread.sleep(100); }
                 }
-                String url = "http://127.0.0.1:" + port + "/?t=" + token;
-                runOnUiThread(() -> web.loadUrl(url));
+                final int fp = port; final String ft = token;
+                runOnUiThread(() -> {
+                    ready = true;
+                    String path = pendingUrl == null ? "/?t=" + ft : pendingUrl + "&t=" + ft;
+                    pendingUrl = null;
+                    web.loadUrl("http://127.0.0.1:" + fp + path);
+                });
             } catch (Throwable t) {
                 runOnUiThread(() -> Toast.makeText(this, "Could not start: " + t, Toast.LENGTH_LONG).show());
             }

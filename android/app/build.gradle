@@ -37,10 +37,17 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     sourceSets.main.assets.srcDir("$buildDir/generated/webapp")
+    // Reading receipt PICTURES uses Google's on-device text reader (ML Kit, works offline).
+    // If it ever blocks a build, set NO_OCR=1: the app then builds without it and still reads shared text.
+    sourceSets.main.java.srcDir(System.getenv("NO_OCR") ? "src/noocr/java" : "src/ocr/java")
     lint {  // a lint warning must never block the APK
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    if (!System.getenv("NO_OCR")) implementation "com.google.mlkit:text-recognition:16.0.1"
 }
 
 chaquopy {

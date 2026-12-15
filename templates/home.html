@@ -50,6 +50,13 @@
 </section>
 {% endif %}
 
+{% if owe %}
+<section class="duo" aria-label="Lent and credit">
+  <a class="card" href="{{ url_for('ledger') }}"><div class="k">Lent out</div><div class="v pos">{{ owe.lent|inr0 }}</div><div class="s">others owe you</div></a>
+  <a class="card" href="{{ url_for('ledger') }}"><div class="k">Credit</div><div class="v {{ 'neg' if owe.owed else '' }}">{{ owe.owed|inr0 }}</div><div class="s">you owe</div></a>
+</section>
+{% endif %}
+
 {% for r in alerts %}
 <a class="note {{ r.status }}" href="{{ url_for('budget', m=m) }}">
   <span>{{ '🔴' if r.status == 'over' else '🟠' }}</span>

@@ -1,0 +1,46 @@
+{
+  "expenses": [
+    {
+      "date": "2026-12-16",
+      "amount": 77.0,
+      "category": "Food",
+      "description": "",
+      "id": 1
+    }
+  ],
+  "categories": [
+    "Food",
+    "Transport",
+    "Shopping",
+    "Bills",
+    "Entertainment",
+    "Health",
+    "Education",
+    "Other"
+  ],
+  "cats_v2": false,
+  "budgets": {},
+  "settings": {
+    "income": false,
+    "recurring": false,
+    "name": "",
+    "theme": "auto",
+    "accent": "indigo",
+    "currency": "\u20b9",
+    "decimals": true,
+    "warn_pct": 80,
+    "recent": 6,
+    "show_safe": true,
+    "show_streak": true,
+    "show_bills": true,
+    "show_top": true,
+    "rollover": false,
+    "rates": {},
+    "ledger": false,
+    "receipt_auto": false
+  },
+  "income": [],
+  "recurring": [],
+  "ledger": [],
+  "trash": null
+}

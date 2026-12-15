@@ -366,3 +366,48 @@ input[type=date] { min-width: 0; width: 100%; }
 
 .amount-box { min-width: 0; max-width: 100%; }
 .amount-box input { width: 1px; flex: 1 1 auto; min-width: 0; }
+
+/* lent & credit */
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.duo .card { padding: 14px 10px; text-align: center; border-radius: var(--r-md); text-decoration: none; color: inherit; }
+.duo .k { font-size: .7rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.duo .v { font-weight: 800; font-size: 1.15rem; margin-top: 3px; word-break: break-word; }
+.duo .v.pos { color: var(--ok); } .duo .v.neg { color: var(--over); }
+.duo .s { font-size: .75rem; color: var(--muted); margin-top: 2px; }
+.lrow { padding: 12px 6px; border-bottom: 1px solid var(--line); }
+.lrow:last-child { border-bottom: 0; }
+.lrow .top { display: flex; align-items: center; gap: 12px; }
+.lrow .t { flex: 1; min-width: 0; }
+.lrow .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow .t small { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrow .amt { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lrow .hint { margin-top: 4px; }
+.pay { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.pay input { flex: 1 1 auto; min-width: 0; width: 1px; padding: 10px 14px; }
+.tip.paste { margin-top: 12px; }
+.tip.paste textarea { width: 100%; margin: 8px 0 10px; padding: 12px 14px; border-radius: var(--r-md); border: 1.5px solid var(--line); background: var(--bg); color: inherit; font: inherit; resize: vertical; }
+.tip.paste textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--ring); }
+
+/* spending graph */
+.seg.three { grid-template-columns: repeat(3, 1fr); }
+.seg.three a { text-align: center; padding: 11px; border-radius: var(--r-pill); font-weight: 750; text-decoration: none; color: var(--muted); }
+.seg.three a.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); }
+.gnav { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 4px; min-height: 36px; }
+.gnav a, .gnav span { width: 40px; height: 36px; display: grid; place-items: center; border-radius: var(--r-pill); text-decoration: none; font-size: 1.4rem; line-height: 1; }
+.gnav a { background: var(--accent-soft); color: var(--accent); }
+.gnav b { font-size: .92rem; }
+.gstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 14px; text-align: center; }
+.gstats span { display: block; font-size: .68rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.gstats b { display: block; font-size: .98rem; margin-top: 2px; font-variant-numeric: tabular-nums; word-break: break-word; }
+.gplot { --plot: 120px; display: flex; align-items: flex-end; gap: 6px; padding-top: 6px; border-bottom: 1px solid var(--line); }
+.gplot.dense { gap: 2px; }
+.gb { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; text-decoration: none; color: inherit; }
+.gb em { font-style: normal; font-size: .58rem; font-weight: 700; color: var(--muted); height: 14px; line-height: 14px; white-space: nowrap; }
+.gb i { display: block; width: 100%; max-width: 30px; height: max(4px, calc(var(--plot) * var(--h))); border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, var(--accent-2), var(--accent)); transition: height .25s ease; }
+.gplot.dense .gb i { border-radius: 3px 3px 1px 1px; }
+.gb.zero i { background: var(--line); height: 4px; }
+.gb.fut i { opacity: .25; }
+.gb span { font-size: .66rem; font-weight: 700; color: var(--muted); margin-top: 6px; min-height: 14px; text-align: center; white-space: nowrap; }
+.gb span small { display: block; font-size: .62rem; font-weight: 600; opacity: .8; }
+.gb.now span { color: var(--accent); }
+.gb.now i { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
