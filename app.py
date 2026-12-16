@@ -28,7 +28,7 @@ import logic as L
 from storage import UID_RE, AuthError, SupabaseStore, make_store
 
 MAX_EXPENSES, MAX_INCOME, MAX_RULES = 5000, 2000, 50
-FEATURES = ("income", "recurring", "ledger")  # optional switches that live on More
+FEATURES = ("income", "recurring", "ledger", "wallet")  # optional switches that live on More
 UNDO_SECONDS = 6
 COOKIE = "uid"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -113,6 +113,8 @@ MESSAGES = {
     "cat_deleted": "Category deleted. Its expenses moved to another category",
     "bad_category": "Enter a category name",
     "last_category": "You need at least one category",
+    "credit_added": "Money added",
+    "credit_deleted": "Entry removed",
     "ledger_added": "Saved to your ledger",
     "ledger_paid": "Payment recorded",
     "ledger_settled": "Settled. Nothing left to pay",
@@ -298,6 +300,7 @@ def load():
         "settings": L.clean_settings(s),
         "income": [e for e in as_list(raw.get("income")) if isinstance(e, dict) and L.valid_income(e)],
         "recurring": [r for r in as_list(raw.get("recurring")) if isinstance(r, dict) and L.valid_rule(r)],
+        "credits": [e for e in as_list(raw.get("credits")) if isinstance(e, dict) and L.valid_income(e)],
         "ledger": [e for e in as_list(raw.get("ledger")) if isinstance(e, dict) and L.valid_ledger(e)][:L.MAX_LEDGER],
         "trash": trash,
     }
@@ -398,8 +401,9 @@ def home():
     bills = L.upcoming_rules(d, today(), 7) if st["recurring"] and st["show_bills"] and s["is_current"] else []
     streak = L.no_spend_streak(d["expenses"], today()) if st["show_streak"] and s["is_current"] else None
     owe = L.ledger_totals(d["ledger"]) if st["ledger"] else None
+    pot = L.wallet_statement(d["credits"], d["expenses"], today()) if st["wallet"] else None
     return page("home.html", "home", m=m, s=s, groups=groups, alerts=alerts, bills=bills, streak=streak,
-                has_more=s["count"] > shown, owe=owe)
+                has_more=s["count"] > shown, owe=owe, pot=pot)
 
 
 @app.get("/plan")
@@ -960,6 +964,45 @@ def database_unreachable(err):
     return auth_page("down", 503)
 
 
+# ----------------------------------------------- money pot (statement)
+def wallet_page(status=200, error=None, form=None):
+    d = D()
+    if not d["settings"]["wallet"]:
+        return redirect(url_for("more"))
+    st = L.wallet_statement(d["credits"], d["expenses"], today())
+    everything = request.args.get("all") == "1"
+    return render_template("wallet.html", tab="more", st=st, rows=st["rows"] if everything else st["rows"][:60],
+                           more_rows=len(st["rows"]) > 60 and not everything, error=error,
+                           form=form or {"date": today().isoformat(), "source": "", "amount": ""}), status
+
+
+@app.get("/wallet")
+def wallet():
+    return wallet_page()
+
+
+@app.post("/wallet")
+def wallet_add():
+    d = D()
+    if not d["settings"]["wallet"]:
+        return redirect(url_for("more"))
+    rec, err = L.parse_income(request.form)
+    if not err and len(d["credits"]) >= MAX_INCOME:
+        err = "too_many"
+    if err:
+        return wallet_page(400, ERRORS[err], request.form)
+    rec["id"] = next_id(d["credits"])
+    d["credits"].append(rec)
+    return redirect(url_for("wallet", msg="credit_added" if try_save() else "save_failed"))
+
+
+@app.post("/wallet/delete/<int:cid>")
+def wallet_delete(cid):
+    d = D()
+    d["credits"] = [c for c in d["credits"] if c["id"] != cid]
+    return redirect(url_for("wallet", msg="credit_deleted" if try_save() else "save_failed"))
+
+
 # ------------------------------------------------------ lent / credit
 def ledger_page(status=200, error=None, form=None):
     d = D()
@@ -1066,7 +1109,7 @@ def export_csv():
 @app.get("/export.json")
 def export_json():
     d = D()
-    keep = {k: d[k] for k in ("expenses", "categories", "cats_v2", "budgets", "settings", "income", "recurring", "ledger")}
+    keep = {k: d[k] for k in ("expenses", "categories", "cats_v2", "budgets", "settings", "income", "recurring", "ledger", "credits")}
     return Response(json.dumps(keep, indent=2), mimetype="application/json",
                     headers={"Content-Disposition": "attachment; filename=expenses.json"})
 
@@ -1086,7 +1129,7 @@ def import_json():
     extra = data if isinstance(data, dict) else {}
 
     d = D()
-    was_empty = not d["expenses"] and not d["income"] and not d["recurring"] and not d["ledger"]
+    was_empty = not d["expenses"] and not d["income"] and not d["recurring"] and not d["ledger"] and not d["credits"]
     seen = {(e["date"], e["amount"], e["category"], e.get("description", "")) for e in d["expenses"]}
     nid = next_id(d["expenses"])
     added = 0
@@ -1127,6 +1170,14 @@ def import_json():
                 rec["last"] = r.get("last") if L.valid_month(r.get("last")) else None
                 rec["active"] = bool(r.get("active", True))
                 d["recurring"].append(rec)
+    cr_seen = {(e["date"], e["amount"], e.get("source", "")) for e in d["credits"]}
+    for r in as_list(extra.get("credits")):
+        if isinstance(r, dict) and len(d["credits"]) < MAX_INCOME:
+            rec, err = L.parse_income(r)
+            if not err and (rec["date"], rec["amount"], rec["source"]) not in cr_seen:
+                cr_seen.add((rec["date"], rec["amount"], rec["source"]))
+                rec["id"] = next_id(d["credits"])
+                d["credits"].append(rec)
     led_seen = {(e["person"], e["amount"], e["kind"], e["date"]) for e in d["ledger"]}
     for r in as_list(extra.get("ledger")):
         if isinstance(r, dict) and len(d["ledger"]) < L.MAX_LEDGER:

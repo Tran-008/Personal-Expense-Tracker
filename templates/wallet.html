@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block heading %}Money pot{% endblock %}
+{% block content %}
+<section class="hero {{ 'over' if st.balance < 0 }}" aria-label="Balance">
+  <div class="kicker">{{ 'Overspent by' if st.balance < 0 else 'Balance left' }}</div>
+  <div class="big">{{ st.balance|abs|inr }}</div>
+  <div class="split"><span>Added {{ st.added|inr0 }}</span><span>Spent {{ st.spent|inr0 }}</span></div>
+  {% if st.days_left is not none %}
+  <div class="foot"><div>About <b>{{ st.days_left }}</b> day{{ '' if st.days_left == 1 else 's' }} left</div><div>At <b>{{ st.daily|inr0 }}</b> / day</div></div>
+  {% endif %}
+</section>
+{% if st.empty_on %}<p class="hint">At your recent pace the money lasts until about <b>{{ st.empty_on.strftime('%d %b %Y') }}</b>.</p>{% endif %}
+{% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+
+<details class="card tip" {{ 'open' if not st.start or error }}>
+  <summary>➕ Add money in</summary>
+  <form method="post" action="{{ url_for('wallet_add') }}">
+    <div class="amount-box" style="margin-top: 10px"><span aria-hidden="true">{{ settings.currency }}</span>
+      <input name="amount" type="text" data-money inputmode="decimal" autocomplete="off" placeholder="0" value="{{ form.amount or '' }}" required aria-label="Amount"></div>
+    <label class="field" for="source">From</label>
+    <input id="source" type="text" name="source" maxlength="40" placeholder="e.g. Dad" value="{{ form.source or '' }}">
+    <label class="field" for="date">Date</label>
+    <input id="date" type="date" name="date" value="{{ form.date }}" required>
+    <div class="btns"><button class="btn primary" type="submit">Add to pot</button></div>
+  </form>
+</details>
+
+<section class="card flush">
+  <div class="sec-head" style="padding-top: 14px"><h2>Statement</h2></div>
+  {% for r in rows %}
+    {% if r.kind == 'out' %}
+    <a class="srow" href="{{ url_for('edit_form', eid=r.id) }}">
+      <span class="t"><b>{{ r.label }}</b><small>{{ r.date[8:] }}/{{ r.date[5:7] }}/{{ r.date[2:4] }} · {{ r.sub }}</small></span>
+      <span class="a"><b class="out">−{{ r.amount|inr }}</b><small>Bal {{ r.balance|inr0 }}</small></span>
+    </a>
+    {% else %}
+    <div class="srow">
+      <span class="t"><b>{{ r.label }}</b><small>{{ r.date[8:] }}/{{ r.date[5:7] }}/{{ r.date[2:4] }} · Money in</small></span>
+      <span class="a"><b class="in">+{{ r.amount|inr }}</b><small>Bal {{ r.balance|inr0 }}</small></span>
+      <form method="post" action="{{ url_for('wallet_delete', cid=r.id) }}"><button class="btn small danger" type="submit" aria-label="Delete entry">✕</button></form>
+    </div>
+    {% endif %}
+  {% else %}
+  <div class="empty"><span class="big">🏦</span>Add the money you were given. Every expense after it comes out of this balance.</div>
+  {% endfor %}
+  {% if more_rows %}<p style="padding: 8px 6px 12px"><a href="{{ url_for('wallet', all=1) }}">Show all entries</a></p>{% endif %}
+</section>
+<p class="hint">Every expense dated on or after your first "money in" comes out of the pot. It is separate from your monthly budget, which still works as before.</p>
+{% endblock %}

@@ -50,7 +50,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- page frame ---- */
 .main { padding: 0 16px calc(120px + env(safe-area-inset-bottom)); }
-.page { max-width: 640px; margin: 0 auto; display: grid; gap: 16px; }
+.page { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .topbar { display: flex; align-items: center; justify-content: space-between;
   padding: calc(16px + env(safe-area-inset-top)) 0 6px; max-width: 640px; margin: 0 auto; }
 .topbar h1 { font-size: 1.7rem; font-weight: 800; letter-spacing: -.03em; }
@@ -411,3 +411,22 @@ input[type=date] { min-width: 0; width: 100%; }
 .gb span small { display: block; font-size: .62rem; font-weight: 600; opacity: .8; }
 .gb.now span { color: var(--accent); }
 .gb.now i { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+
+/* money pot */
+.pot { display: block; text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; box-shadow: var(--shadow); border-left: 5px solid var(--ok); }
+.pot.low { border-left-color: var(--over); }
+.pot .k { font-size: .72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.pot .v { font-size: 1.7rem; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; word-break: break-word; }
+.pot .split { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .85rem; margin-top: 4px; flex-wrap: wrap; }
+.pot .run { margin-top: 8px; font-size: .88rem; padding-top: 8px; border-top: 1px solid var(--line); }
+.stmt-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.srow { display: flex; align-items: center; gap: 12px; padding: 11px 6px; border-bottom: 1px solid var(--line); text-decoration: none; color: inherit; }
+.srow:last-child { border-bottom: 0; }
+.srow .t { flex: 1; min-width: 0; }
+.srow .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .t small { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .a { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.srow .a b { display: block; font-weight: 800; }
+.srow .a small { display: block; color: var(--muted); font-size: .76rem; margin-top: 2px; }
+.srow .in { color: var(--ok); } .srow .out { color: var(--over); }
+.srow form { margin: 0; }

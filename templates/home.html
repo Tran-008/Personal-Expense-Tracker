@@ -26,6 +26,18 @@
 </section>
 {% endif %}
 
+{% if pot is not none %}
+<a class="pot {{ 'low' if pot.balance < 0 }}" href="{{ url_for('wallet') }}" aria-label="Money pot">
+  <div class="k">Money pot balance</div>
+  <div class="v">{{ pot.balance|inr }}</div>
+  {% if pot.start %}
+  <div class="split"><span>Added {{ pot.added|inr0 }}</span><span>Spent {{ pot.spent|inr0 }}</span></div>
+  {% if pot.days_left is not none %}<div class="run">About <b>{{ pot.days_left }} day{{ '' if pot.days_left == 1 else 's' }}</b> left at {{ pot.daily|inr0 }} / day · lasts till {{ pot.empty_on.strftime('%d %b') }}</div>
+  {% elif pot.balance < 0 %}<div class="run">Spent more than you added</div>{% endif %}
+  {% else %}<div class="run">Tap to add the money you have been given</div>{% endif %}
+</a>
+{% endif %}
+
 {% if settings.show_safe and s.safe_today is not none %}
 <a class="note info" href="{{ url_for('plan') }}">
   <span>💸</span><span>Safe to spend today: <b>{{ [s.safe_today, 0]|max|inr0 }}</b></span><span class="muted go">Plan ›</span>

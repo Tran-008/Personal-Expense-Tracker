@@ -276,12 +276,12 @@ SETTING_DEFAULTS = {
     "name": "", "theme": "auto", "accent": "indigo", "currency": "₹", "decimals": True,
     "warn_pct": 80, "recent": 6,
     "show_safe": True, "show_streak": True, "show_bills": True, "show_top": True,
-    "rollover": False, "rates": {}, "ledger": False, "receipt_auto": False,
+    "rollover": False, "rates": {}, "ledger": False, "receipt_auto": False, "wallet": False,
 }
 THEMES = ("auto", "light", "dark")
 WARN_CHOICES = (60, 70, 80, 90)
 RECENT_CHOICES = (3, 6, 10)
-BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover", "ledger", "receipt_auto")
+BOOL_SETTINGS = ("income", "recurring", "decimals", "show_safe", "show_streak", "show_bills", "show_top", "rollover", "ledger", "receipt_auto", "wallet")
 
 
 def clean_name(x):
@@ -854,3 +854,40 @@ def bar_series(expenses, mode, month, today, back=0):
     peak = max(shown, key=lambda b: b["value"], default=None)
     return {"bars": bars, "total": total, "avg": avg, "title": title,
             "peak": peak if peak and peak["value"] else None, "top": round(top, 2)}
+
+
+# ------------------------------------------------- money pot (credit / debit statement)
+def wallet_statement(credits, expenses, today):
+    """A lump of money with no monthly reset, like a bank statement.
+    Money in = credits; money out = every expense from the first credit's date onward."""
+    out = {"rows": [], "added": 0.0, "spent": 0.0, "balance": 0.0, "start": None, "daily": 0.0,
+           "days_left": None, "empty_on": None}
+    if not credits:
+        return out
+    start = min(c["date"] for c in credits)
+    rows = [{"kind": "in", "id": c["id"], "date": c["date"], "amount": c["amount"],
+             "label": c.get("source") or "Money added", "sub": ""} for c in credits]
+    rows += [{"kind": "out", "id": e["id"], "date": e["date"], "amount": e["amount"],
+              "label": e.get("description") or e["category"], "sub": e["category"]}
+             for e in expenses if e["date"] >= start]
+    rows.sort(key=lambda r: (r["date"], 0 if r["kind"] == "in" else 1, r["id"]))
+    bal = 0.0
+    for r in rows:
+        bal += r["amount"] if r["kind"] == "in" else -r["amount"]
+        r["balance"] = round(bal, 2)
+        out["added" if r["kind"] == "in" else "spent"] += r["amount"]
+    out["added"], out["spent"], out["balance"] = round(out["added"], 2), round(out["spent"], 2), round(bal, 2)
+    out["start"] = start
+    out["rows"] = rows[::-1]
+    days = max(1, (today - date.fromisoformat(start)).days + 1)
+    window = min(days, 30)  # your recent pace: the last 30 days, or since you started
+    cutoff = (today - timedelta(days=window)).isoformat()
+    recent = sum(r["amount"] for r in rows if r["kind"] == "out" and r["date"] > cutoff)
+    out["daily"] = round(recent / window, 2)
+    if out["balance"] > 0 and out["daily"] > 0:
+        out["days_left"] = int(out["balance"] / out["daily"])
+        if out["days_left"] < 36500:
+            out["empty_on"] = today + timedelta(days=out["days_left"])
+        else:
+            out["days_left"] = None
+    return out

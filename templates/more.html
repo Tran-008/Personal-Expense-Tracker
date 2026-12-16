@@ -32,6 +32,12 @@
   </div>
   {% if settings.recurring %}<a class="linkrow" href="{{ url_for('recurring') }}"><span>Manage recurring expenses</span><span class="muted">›</span></a>{% endif %}
   <div class="setting">
+    <div><b>Money pot</b><p>One lump of money with no monthly reset, like an allowance. Add money in, spend from it, and see a bank-style statement.</p></div>
+    <form method="post" action="{{ url_for('toggle', feature='wallet', state='off' if settings.wallet else 'on') }}">
+      <button class="btn small {{ '' if settings.wallet else 'primary' }}" type="submit">{{ 'Turn off' if settings.wallet else 'Turn on' }}</button></form>
+  </div>
+  {% if settings.wallet %}<a class="linkrow" href="{{ url_for('wallet') }}"><span>Open money pot</span><span class="muted">›</span></a>{% endif %}
+  <div class="setting">
     <div><b>Lent &amp; credit</b><p>Track money you lent to friends and money you owe, with part payments.</p></div>
     <form method="post" action="{{ url_for('toggle', feature='ledger', state='off' if settings.ledger else 'on') }}">
       <button class="btn small {{ '' if settings.ledger else 'primary' }}" type="submit">{{ 'Turn off' if settings.ledger else 'Turn on' }}</button></form>
