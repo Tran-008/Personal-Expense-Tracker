@@ -13,6 +13,7 @@ import hashlib
 import io
 from urllib.parse import urlencode
 import json
+import math
 import os
 import secrets
 import time
@@ -25,7 +26,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import auth as AUTH
 import logic as L
-from storage import UID_RE, AuthError, SupabaseStore, make_store
+from storage import UID_RE, AuthError, SupabaseStore, make_store, trust, trusted
 
 MAX_EXPENSES, MAX_INCOME, MAX_RULES = 5000, 2000, 50
 FEATURES = ("income", "recurring", "ledger", "wallet")  # optional switches that live on More
@@ -276,6 +277,8 @@ def as_list(x):
 
 def load():
     raw = store.load(g.uid, token=g.token)
+    fp = raw.pop("_fp", None)
+    known = trusted(fp)
     cats_v2 = bool(raw.get("cats_v2"))  # once you rename/delete, your list is the whole list
     cats = [] if cats_v2 else list(L.DEFAULT_CATEGORIES)
     for c in as_list(raw.get("categories")):
@@ -286,24 +289,36 @@ def load():
     if not (isinstance(trash, dict) and isinstance(trash.get("expense"), dict)
             and L.valid_record(trash["expense"]) and isinstance(trash.get("at"), (int, float))):
         trash = None
-    expenses = [L.clean_orig(e) for e in as_list(raw.get("expenses")) if isinstance(e, dict) and L.valid_record(e)]
+    raw_exp = as_list(raw.get("expenses"))
+    expenses = raw_exp if known else [L.clean_orig(e) for e in raw_exp if isinstance(e, dict) and L.valid_record(e)]
     for e in expenses:
         if e["category"] not in cats:
             cats.append(e["category"])
     if not cats:
         cats = list(L.DEFAULT_CATEGORIES)
-    return {
+    def pick(key, ok, cap=None):
+        items = as_list(raw.get(key))
+        if known:
+            return items
+        got = [e for e in items if isinstance(e, dict) and ok(e)]
+        return got[:cap] if cap else got
+
+    data = {
         "expenses": expenses,
         "categories": cats,
         "cats_v2": cats_v2,
         "budgets": L.clean_budgets(raw.get("budgets")),
         "settings": L.clean_settings(s),
-        "income": [e for e in as_list(raw.get("income")) if isinstance(e, dict) and L.valid_income(e)],
-        "recurring": [r for r in as_list(raw.get("recurring")) if isinstance(r, dict) and L.valid_rule(r)],
-        "credits": [e for e in as_list(raw.get("credits")) if isinstance(e, dict) and L.valid_income(e)],
-        "ledger": [e for e in as_list(raw.get("ledger")) if isinstance(e, dict) and L.valid_ledger(e)][:L.MAX_LEDGER],
+        "income": pick("income", L.valid_income),
+        "recurring": pick("recurring", L.valid_rule),
+        "credits": pick("credits", L.valid_income),
+        "ledger": pick("ledger", L.valid_ledger, L.MAX_LEDGER),
         "trash": trash,
     }
+    if fp and not known and expenses == raw_exp and all(
+            data[k] == as_list(raw.get(k)) for k in ("income", "recurring", "credits", "ledger")):
+        trust(fp)  # nothing needed fixing: next time this exact blob loads without re-checking
+    return data
 
 
 def D():
@@ -454,11 +469,11 @@ def expenses():
     cat = request.args.get("category", "")
     everywhere = request.args.get("all") == "1"
     items = [e for e in d["expenses"]
-             if (everywhere or e["date"].startswith(m))
+             if (everywhere or e["date"][:7] == m)
              and (not cat or e["category"] == cat)
              and (not q or q.lower() in (e.get("description", "") + " " + e["category"]).lower())]
     return page("expenses.html", "expenses", m=m, groups=L.group_by_day(items, today()),
-                total=round(sum(e["amount"] for e in items), 2), count=len(items),
+                total=round(math.fsum(e["amount"] for e in items), 2), count=len(items),
                 q=q, cat_f=cat, everywhere=everywhere, filtered=bool(q or cat or everywhere),
                 used_cats=sorted({e["category"] for e in d["expenses"]}))
 
@@ -724,7 +739,7 @@ def income():
     if not d["settings"]["income"]:
         return redirect(url_for("more"))
     m = month_arg()
-    items = sorted((e for e in d["income"] if e["date"].startswith(m)),
+    items = sorted((e for e in d["income"] if e["date"][:7] == m),
                    key=lambda e: (e["date"], e["id"]), reverse=True)
     s = L.summarize(d, m, today())
     return page("income.html", "more", m=m, s=s, items=items)

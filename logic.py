@@ -403,7 +403,7 @@ def range_summary(d, start, end):
     """Totals for any date range (start/end are date objects, inclusive)."""
     a, b = start.strftime(DATE_FMT), end.strftime(DATE_FMT)
     items = [e for e in d["expenses"] if a <= e["date"] <= b]
-    spent = round(sum(e["amount"] for e in items), 2)
+    spent = round(math.fsum(e["amount"] for e in items), 2)
     by = {}
     for e in items:
         by[e["category"]] = by.get(e["category"], 0) + e["amount"]
@@ -503,18 +503,17 @@ def upcoming_rules(d, today, days=7):
 def no_spend_streak(expenses, today):
     """(current, best): days in a row without spending, counting up to today.
     Returns None until there is at least one expense to measure from."""
-    days = sorted({e["date"] for e in expenses if e["date"] <= today.strftime(DATE_FMT)})
+    cutoff = today.isoformat()
+    days = sorted({e["date"] for e in expenses if e["date"] <= cutoff})
     if not days:
         return None
-    parse = lambda x: datetime.strptime(x, DATE_FMT).date()
-    last = parse(days[-1])
-    current = (today - last).days
-    best, prev = current, None
-    for x in days[-400:]:
-        dt = parse(x)
-        if prev is not None:
-            best = max(best, (dt - prev).days - 1)
-        prev = dt
+    ords = [date.fromisoformat(x).toordinal() for x in days[-400:]]  # C-speed parsing, whole-day arithmetic
+    current = today.toordinal() - ords[-1]
+    best = current
+    for i in range(1, len(ords)):
+        gap = ords[i] - ords[i - 1] - 1
+        if gap > best:
+            best = gap
     return {"current": current, "best": best}
 
 
@@ -532,8 +531,8 @@ def can_afford(s, amount):
 # ------------------------------------------------------------- summaries
 def summarize(d, m, today):
     """Everything the screens need to know about one month."""
-    items = [e for e in d["expenses"] if e["date"].startswith(m)]
-    spent = round(sum(e["amount"] for e in items), 2)
+    items = [e for e in d["expenses"] if e["date"][:7] == m]
+    spent = round(math.fsum(e["amount"] for e in items), 2)
     by = {}
     for e in items:
         by[e["category"]] = by.get(e["category"], 0) + e["amount"]
@@ -569,7 +568,7 @@ def summarize(d, m, today):
     s["committed"] = s["room"] = s["safe_today"] = s["today_spent"] = None
     if m == cur and total:
         today_iso = today.strftime(DATE_FMT)
-        s["today_spent"] = round(sum(e["amount"] for e in items if e["date"] == today_iso), 2)
+        s["today_spent"] = round(math.fsum(e["amount"] for e in items if e["date"] == today_iso), 2)
         if d["settings"].get("recurring"):  # bills that will land later this month
             for r in d["recurring"]:
                 due = next_due(r, today)
@@ -595,7 +594,7 @@ def summarize(d, m, today):
     income_on = d["settings"]["income"]
     s["income"] = s["saved"] = s["save_rate"] = None
     if income_on:
-        s["income"] = round(sum(e["amount"] for e in d["income"] if e["date"].startswith(m)), 2)
+        s["income"] = round(math.fsum(e["amount"] for e in d["income"] if e["date"][:7] == m), 2)
         s["saved"] = round(s["income"] - spent, 2)
         s["save_rate"] = round(s["saved"] / s["income"] * 100) if s["income"] else None
     return s
@@ -618,7 +617,7 @@ def pie_slices(cats, total, keep=6):
     hues = chart_hues(cats)
     rows = [{"name": c, "value": v, "hue": hues[c]} for c, v in shown]
     if rest:
-        rows.append({"name": "Other categories", "value": round(sum(v for _, v in rest), 2), "hue": None})
+        rows.append({"name": "Other categories", "value": round(math.fsum(v for _, v in rest), 2), "hue": None})
     start = 0.0
     for r in rows:
         r["share"] = r["value"] / total * 100
@@ -633,7 +632,7 @@ def group_by_day(items, today):
     groups = {}
     for e in sorted(items, key=lambda e: (e["date"], e["id"]), reverse=True):
         groups.setdefault(e["date"], []).append(e)
-    return [{"label": day_label(k, today), "total": round(sum(e["amount"] for e in v), 2),
+    return [{"label": day_label(k, today), "total": round(math.fsum(e["amount"] for e in v), 2),
              "items": v} for k, v in groups.items()]
 
 
@@ -683,8 +682,8 @@ def ledger_left(e):
 
 
 def ledger_totals(items):
-    lent = sum(ledger_left(e) for e in items if e["kind"] == "lent")
-    owed = sum(ledger_left(e) for e in items if e["kind"] == "borrowed")
+    lent = math.fsum(ledger_left(e) for e in items if e["kind"] == "lent")
+    owed = math.fsum(ledger_left(e) for e in items if e["kind"] == "borrowed")
     return {"lent": round(lent, 2), "owed": round(owed, 2),
             "open": sum(1 for e in items if ledger_left(e) > 0)}
 
@@ -849,7 +848,7 @@ def bar_series(expenses, mode, month, today, back=0):
         b["h"] = 0 if not b["value"] else max(4, round(b["value"] / top * 100))
         b["short"] = short_amount(b["value"]) if b["value"] else ""
     shown = [b for b in bars if not b["future"]]
-    total = round(sum(b["value"] for b in shown), 2)
+    total = round(math.fsum(b["value"] for b in shown), 2)
     avg = round(total / len(shown), 2) if shown else 0
     peak = max(shown, key=lambda b: b["value"], default=None)
     return {"bars": bars, "total": total, "avg": avg, "title": title,
@@ -882,7 +881,7 @@ def wallet_statement(credits, expenses, today):
     days = max(1, (today - date.fromisoformat(start)).days + 1)
     window = min(days, 30)  # your recent pace: the last 30 days, or since you started
     cutoff = (today - timedelta(days=window)).isoformat()
-    recent = sum(r["amount"] for r in rows if r["kind"] == "out" and r["date"] > cutoff)
+    recent = math.fsum(r["amount"] for r in rows if r["kind"] == "out" and r["date"] > cutoff)
     out["daily"] = round(recent / window, 2)
     if out["balance"] > 0 and out["daily"] > 0:
         out["days_left"] = int(out["balance"] / out["daily"])

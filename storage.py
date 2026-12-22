@@ -11,6 +11,7 @@ Storage backends for the Expenses web app (standard library only).
 The first one that is configured wins: Supabase, then Upstash, then files.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,30 @@ import http_pool
 # names, so it is validated strictly (prevents path tricks like "../x").
 UID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+# A blob we already checked record by record (or wrote ourselves after checking) is recognised by its
+# fingerprint, so later page loads skip the per-record validation. Content-addressed: no shared mutable state.
+_TRUST = {}
+
+
+def fingerprint(blob):
+    return hashlib.blake2b(blob if isinstance(blob, bytes) else blob.encode("utf-8"), digest_size=16).digest()
+
+
+def trust(fp):
+    if fp is not None:
+        if len(_TRUST) >= 64:
+            _TRUST.pop(next(iter(_TRUST)))
+        _TRUST[fp] = True
+
+
+def trusted(fp):
+    return fp is not None and fp in _TRUST
+
+
+def dumps(data):
+    return json.dumps(data, separators=(",", ":"))  # compact: smaller, and the fast C encoder is used
 
 
 class AuthError(Exception):
@@ -42,18 +67,24 @@ class FileStore:
 
     def load(self, uid, token=None):
         try:
-            with open(self._path(uid), "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return data if isinstance(data, dict) else {}
+            with open(self._path(uid), "rb") as f:
+                blob = f.read()
+            data = json.loads(blob)
+            if not isinstance(data, dict):
+                return {}
+            data["_fp"] = fingerprint(blob)
+            return data
         except (OSError, json.JSONDecodeError):
             return {}
 
     def save(self, uid, data, token=None):
         path = self._path(uid)
         tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        blob = dumps(data).encode("utf-8")
+        with open(tmp, "wb") as f:
+            f.write(blob)
         os.replace(tmp, path)  # atomic: never leaves a half-written file
+        trust(fingerprint(blob))
 
 
 class UpstashStore:
@@ -80,14 +111,19 @@ class UpstashStore:
             return {}
         try:
             data = json.loads(raw)
-            return data if isinstance(data, dict) else {}
         except json.JSONDecodeError:
             return {}
+        if not isinstance(data, dict):
+            return {}
+        data["_fp"] = fingerprint(raw)
+        return data
 
     def save(self, uid, data, token=None):
         if not UID_RE.match(uid):
             raise ValueError("bad visitor id")
-        self._call(["SET", f"expenses:{uid}", json.dumps(data)])
+        text = dumps(data)
+        self._call(["SET", f"expenses:{uid}", text])
+        trust(fingerprint(text))
 
 
 class SupabaseStore:
@@ -104,7 +140,7 @@ class SupabaseStore:
         self.url = url.rstrip("/")
         self.key = key
 
-    def _request(self, method, path, token, body=None, prefer=None):
+    def _request(self, method, path, token, body=None, prefer=None, want_raw=False):
         if not token:
             raise AuthError("no token")
         headers = {"apikey": self.key, "Authorization": f"Bearer {token}",
@@ -118,14 +154,17 @@ class SupabaseStore:
             raise AuthError("token rejected")
         if status >= 400:
             raise OSError(f"database error {status}")
-        return json.loads(raw) if raw else None
+        out = json.loads(raw) if raw else None
+        return (out, raw) if want_raw else out
 
     def load(self, uid, token=None):
         if not UUID_RE.match(uid):
             raise ValueError("bad user id")
-        rows = self._request("GET", f"/rest/v1/{self.TABLE}?select=data&user_id=eq.{uid}", token)
+        rows, raw = self._request("GET", f"/rest/v1/{self.TABLE}?select=data&user_id=eq.{uid}", token, want_raw=True)
         if rows and isinstance(rows, list) and isinstance(rows[0].get("data"), dict):
-            return rows[0]["data"]
+            data = rows[0]["data"]
+            data["_fp"] = fingerprint(raw)  # same stored row -> same bytes -> validated once
+            return data
         return {}
 
     def save(self, uid, data, token=None):
