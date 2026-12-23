@@ -4,6 +4,9 @@ monthly summaries. No Flask in here, so it is easy to test.
 """
 
 import calendar
+from collections import defaultdict
+from itertools import chain
+from operator import itemgetter, neg
 import math
 import re
 from datetime import date, datetime, timedelta
@@ -68,7 +71,7 @@ def days_in_month(m):
 
 
 def day_label(iso, today):
-    d = datetime.strptime(iso, DATE_FMT).date()
+    d = date.fromisoformat(iso)
     if d == today:
         return "Today"
     if (today - d).days == 1:
@@ -628,12 +631,23 @@ def pie_slices(cats, total, keep=6):
     return rows
 
 
-def group_by_day(items, today):
-    groups = {}
-    for e in sorted(items, key=lambda e: (e["date"], e["id"]), reverse=True):
-        groups.setdefault(e["date"], []).append(e)
-    return [{"label": day_label(k, today), "total": round(math.fsum(e["amount"] for e in v), 2),
-             "items": v} for k, v in groups.items()]
+def group_by_day(items, today, limit=None):
+    """Keep full day totals, even when Home displays only part of a day."""
+    days = defaultdict(list)
+    for item in items:
+        days[item["date"]].append(item)
+    groups = []
+    for day in sorted(days, reverse=True):
+        if limit == 0:
+            break
+        rows = days[day]
+        total = round(math.fsum(map(itemgetter("amount"), rows)), 2)
+        rows.sort(key=itemgetter("id"), reverse=True)
+        if limit is not None:
+            rows = rows[:limit]
+            limit -= len(rows)
+        groups.append({"label": day_label(day, today), "total": total, "items": rows})
+    return groups
 
 
 def monthly_totals(expenses):
@@ -856,7 +870,7 @@ def bar_series(expenses, mode, month, today, back=0):
 
 
 # ------------------------------------------------- money pot (credit / debit statement)
-def wallet_statement(credits, expenses, today):
+def wallet_statement(credits, expenses, today, *, include_rows=True):
     """A lump of money with no monthly reset, like a bank statement.
     Money in = credits; money out = every expense from the first credit's date onward."""
     out = {"rows": [], "added": 0.0, "spent": 0.0, "balance": 0.0, "start": None, "daily": 0.0,
@@ -864,24 +878,49 @@ def wallet_statement(credits, expenses, today):
     if not credits:
         return out
     start = min(c["date"] for c in credits)
-    rows = [{"kind": "in", "id": c["id"], "date": c["date"], "amount": c["amount"],
-             "label": c.get("source") or "Money added", "sub": ""} for c in credits]
-    rows += [{"kind": "out", "id": e["id"], "date": e["date"], "amount": e["amount"],
-              "label": e.get("description") or e["category"], "sub": e["category"]}
-             for e in expenses if e["date"] >= start]
-    rows.sort(key=lambda r: (r["date"], 0 if r["kind"] == "in" else 1, r["id"]))
-    bal = 0.0
-    for r in rows:
-        bal += r["amount"] if r["kind"] == "in" else -r["amount"]
-        r["balance"] = round(bal, 2)
-        out["added" if r["kind"] == "in" else "spent"] += r["amount"]
-    out["added"], out["spent"], out["balance"] = round(out["added"], 2), round(out["spent"], 2), round(bal, 2)
     out["start"] = start
-    out["rows"] = rows[::-1]
     days = max(1, (today - date.fromisoformat(start)).days + 1)
-    window = min(days, 30)  # your recent pace: the last 30 days, or since you started
+    window = min(days, 30)
     cutoff = (today - timedelta(days=window)).isoformat()
-    recent = math.fsum(r["amount"] for r in rows if r["kind"] == "out" and r["date"] > cutoff)
+
+    # Home needs only totals. Avoid copying, sorting and formatting a statement there.
+    spent, recent = [], []
+    for e in expenses:
+        day = e["date"]
+        if day >= start:
+            spent.append(e["amount"])
+            if day > cutoff:
+                recent.append(e["amount"])
+    added = [c["amount"] for c in credits]
+    out["added"] = round(math.fsum(added), 2)
+    out["spent"] = round(math.fsum(spent), 2)
+    out["balance"] = round(math.fsum(chain(added, map(neg, spent))), 2)
+    recent = math.fsum(recent)
+
+    if include_rows:
+        rows = [{"kind": "in", "id": c["id"], "date": c["date"], "amount": c["amount"],
+                 "label": c.get("source") or "Money added", "sub": ""} for c in credits]
+        payments = [{"kind": "out", "id": e["id"], "date": e["date"], "amount": e["amount"],
+                  "label": e.get("description") or e["category"], "sub": e["category"]}
+                 for e in expenses if e["date"] >= start]
+        # Stable date sort keeps credits before payments on the same day.
+        rows.sort(key=itemgetter("id"))
+        payments.sort(key=itemgetter("id"))
+        rows.extend(payments)
+        rows.sort(key=itemgetter("date"))
+        # Compensated summation retains small payments alongside large deposits.
+        balance = correction = 0.0
+        for row in rows:
+            value = row["amount"] if row["kind"] == "in" else -row["amount"]
+            updated = balance + value
+            if abs(balance) >= abs(value):
+                correction += (balance - updated) + value
+            else:
+                correction += (value - updated) + balance
+            balance = updated
+            row["balance"] = round(balance + correction, 2)
+        rows.reverse()
+        out["rows"] = rows
     out["daily"] = round(recent / window, 2)
     if out["balance"] > 0 and out["daily"] > 0:
         out["days_left"] = int(out["balance"] / out["daily"])

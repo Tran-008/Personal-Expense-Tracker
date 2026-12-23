@@ -291,9 +291,12 @@ def load():
         trash = None
     raw_exp = as_list(raw.get("expenses"))
     expenses = raw_exp if known else [L.clean_orig(e) for e in raw_exp if isinstance(e, dict) and L.valid_record(e)]
+    seen = set(cats)
     for e in expenses:
-        if e["category"] not in cats:
-            cats.append(e["category"])
+        category = e["category"]
+        if category not in seen:
+            cats.append(category)
+            seen.add(category)
     if not cats:
         cats = list(L.DEFAULT_CATEGORIES)
     def pick(key, ok, cap=None):
@@ -394,31 +397,25 @@ def category_order(d):
     counts = {}
     for e in d["expenses"]:
         counts[e["category"]] = counts.get(e["category"], 0) + 1
-    return sorted(d["categories"], key=lambda c: (-counts.get(c, 0), d["categories"].index(c)))
+    return sorted(d["categories"], key=lambda c: -counts.get(c, 0))
 
 
 # ------------------------------------------------------------ main pages
 @app.get("/")
 def home():
     d, m = D(), month_arg()
-    s = L.summarize(d, m, today())
-    recent = L.group_by_day(s["items"], today())
-    shown, groups = 0, []
+    now = today()
+    s = L.summarize(d, m, now)
     limit = d["settings"]["recent"]
-    for grp in recent:  # keep the home list short (3, 6 or 10 rows, your choice)
-        if shown >= limit:
-            break
-        grp = dict(grp, items=grp["items"][:limit - shown])
-        shown += len(grp["items"])
-        groups.append(grp)
+    groups = L.group_by_day(s["items"], now, limit=limit)
     alerts = [r for r in s["cat_rows"] if r["status"] in ("warn", "over")][:3]
     st = d["settings"]
-    bills = L.upcoming_rules(d, today(), 7) if st["recurring"] and st["show_bills"] and s["is_current"] else []
-    streak = L.no_spend_streak(d["expenses"], today()) if st["show_streak"] and s["is_current"] else None
+    bills = L.upcoming_rules(d, now, 7) if st["recurring"] and st["show_bills"] and s["is_current"] else []
+    streak = L.no_spend_streak(d["expenses"], now) if st["show_streak"] and s["is_current"] else None
     owe = L.ledger_totals(d["ledger"]) if st["ledger"] else None
-    pot = L.wallet_statement(d["credits"], d["expenses"], today()) if st["wallet"] else None
+    pot = L.wallet_statement(d["credits"], d["expenses"], now, include_rows=False) if st["wallet"] else None
     return page("home.html", "home", m=m, s=s, groups=groups, alerts=alerts, bills=bills, streak=streak,
-                has_more=s["count"] > shown, owe=owe, pot=pot)
+                has_more=s["count"] > limit, owe=owe, pot=pot)
 
 
 @app.get("/plan")
